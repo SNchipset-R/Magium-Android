@@ -1,0 +1,307 @@
+package com.magium.rust
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+
+enum class MagiumTab {
+    STORY, STATS, SAVES, ACHIEVEMENTS, MENU, SETTINGS, ABOUT
+}
+
+data class MagiumUiState(
+    val loading: Boolean = true,
+    val snapshot: FullUiSnapshotDto? = null,
+    val translatedScene: SceneViewDto? = null,
+    val translatedBooks: Map<Int, BookAchievementsDto> = emptyMap(),
+    val isTranslating: Boolean = false,
+    val currentTab: MagiumTab = MagiumTab.STORY,
+    val toastQueue: List<AchievementToastDto> = emptyList(),
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val sceneScrollToken: Long = 0L,
+)
+
+class MagiumViewModel(application: Application) : AndroidViewModel(application) {
+    private val _state = MutableStateFlow(MagiumUiState())
+    val state: StateFlow<MagiumUiState> = _state.asStateFlow()
+
+    private val translator = MagiumTranslator(application.filesDir)
+    private var sceneTranslateJob: Job? = null
+    private var bookTranslateJob: Job? = null
+
+    init {
+        val dir = application.filesDir.absolutePath
+        runBridge { MagiumBridge.nativeInit(dir) }
+    }
+
+    private fun maybeTranslateCurrentScene(snap: FullUiSnapshotDto) {
+        val locale = snap.settings.locale
+        if (!snap.settings.autoTranslateStory || !translator.needsTranslation(locale)) {
+            sceneTranslateJob?.cancel()
+            _state.value = _state.value.copy(
+                translatedScene = null,
+                translatedBooks = emptyMap(),
+                isTranslating = false,
+            )
+            return
+        }
+
+        sceneTranslateJob?.cancel()
+        val sceneToTranslate = snap.scene
+        sceneTranslateJob = viewModelScope.launch {
+            _state.value = _state.value.copy(isTranslating = true)
+            val translated = translator.translateScene(sceneToTranslate, locale)
+            val latest = _state.value
+            if (latest.snapshot?.scene?.id == sceneToTranslate.id && latest.snapshot.settings.locale == locale) {
+                _state.value = latest.copy(
+                    translatedScene = translated,
+                    isTranslating = false,
+                )
+            }
+        }
+    }
+
+    fun ensureBookAchievementsTranslated(bookNum: Int) {
+        val snap = _state.value.snapshot ?: return
+        val locale = snap.settings.locale
+        if (!snap.settings.autoTranslateStory || !translator.needsTranslation(locale)) return
+        if (_state.value.translatedBooks.containsKey(bookNum)) return
+        val book = snap.achievementsBooks.firstOrNull { it.bookNum == bookNum } ?: return
+
+        bookTranslateJob?.cancel()
+        bookTranslateJob = viewModelScope.launch {
+            val translated = translator.translateBookAchievements(book, locale)
+            val latest = _state.value
+            if (latest.snapshot?.settings?.locale == locale) {
+                _state.value = latest.copy(
+                    translatedBooks = latest.translatedBooks + (bookNum to translated),
+                )
+            }
+        }
+    }
+
+    private fun runBridge(
+        incrementScroll: Boolean = false,
+        onStatus: String? = null,
+        call: () -> String,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val raw = call()
+                val env = MagiumBridge.json.decodeFromString<JniEnvelope<FullUiSnapshotDto>>(raw)
+                if (env.ok && env.data != null) {
+                    val snap = env.data
+                    val newToasts = snap.scene.unlockedAchievements + snap.stats.unlockedAchievements
+                    val cur = _state.value
+                    val localeChanged = cur.snapshot?.settings?.locale != snap.settings.locale
+                    val sceneChanged = cur.snapshot?.scene?.id != snap.scene.id ||
+                        cur.snapshot?.scene?.paragraphs != snap.scene.paragraphs
+                    val nextTab = when (env.navigateTo) {
+                        "story" -> MagiumTab.STORY
+                        "stats" -> MagiumTab.STATS
+                        "saves" -> MagiumTab.SAVES
+                        else -> cur.currentTab
+                    }
+                    _state.value = cur.copy(
+                        loading = false,
+                        snapshot = snap,
+                        translatedScene = if (localeChanged || sceneChanged) null else cur.translatedScene,
+                        translatedBooks = if (localeChanged) emptyMap() else cur.translatedBooks,
+                        currentTab = nextTab,
+                        toastQueue = cur.toastQueue + newToasts,
+                        statusMessage = onStatus,
+                        errorMessage = null,
+                        sceneScrollToken = if (incrementScroll || env.navigateTo == "story") {
+                            cur.sceneScrollToken + 1
+                        } else {
+                            cur.sceneScrollToken
+                        },
+                    )
+                    if (localeChanged || sceneChanged || !snap.settings.autoTranslateStory) {
+                        maybeTranslateCurrentScene(snap)
+                    }
+                } else {
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        errorMessage = env.error ?: "Unknown engine error",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    loading = false,
+                    errorMessage = e.message ?: "Engine bridge error",
+                )
+            }
+        }
+    }
+
+    fun navigate(tab: MagiumTab) {
+        if (tab == MagiumTab.STATS) {
+            _state.value = _state.value.copy(currentTab = tab)
+            runBridge { MagiumBridge.nativeGetSnapshot(1) }
+        } else {
+            _state.value = _state.value.copy(currentTab = tab)
+        }
+    }
+
+    fun choose(index: Int) {
+        runBridge(incrementScroll = true) { MagiumBridge.nativeChoose(index) }
+    }
+
+    fun applyStats(deltas: Map<String, Long>) {
+        val payload = MagiumBridge.json.encodeToString(deltas)
+        runBridge(onStatus = "Stats updated") { MagiumBridge.nativeApplyStats(payload) }
+    }
+
+    fun markStatsIntroSeen() {
+        runBridge { MagiumBridge.nativeMarkStatsIntroSeen() }
+    }
+
+    fun newGame() {
+        runBridge(incrementScroll = true, onStatus = "Started a new journey") {
+            MagiumBridge.nativeNewGame()
+        }
+    }
+
+    fun loadCheckpoint() {
+        runBridge(incrementScroll = true, onStatus = "Loaded last checkpoint") {
+            MagiumBridge.nativeLoadCheckpoint()
+        }
+    }
+
+    fun quickSave() {
+        runBridge(onStatus = "Quick Save updated") {
+            MagiumBridge.nativeQuickSave()
+        }
+    }
+
+    fun quickLoad() {
+        runBridge(incrementScroll = true, onStatus = "Loaded Quick Save") {
+            MagiumBridge.nativeQuickLoad()
+        }
+    }
+
+    fun saveSlot(slot: Int) {
+        runBridge(onStatus = "Saved to Slot $slot") { MagiumBridge.nativeSaveSlot(slot) }
+    }
+
+    fun loadSlot(slot: Int) {
+        runBridge(incrementScroll = true, onStatus = "Loaded Slot $slot") {
+            MagiumBridge.nativeLoadSlot(slot)
+        }
+    }
+
+    fun renameSlot(slot: Int, newName: String) {
+        runBridge(onStatus = "Renamed Slot $slot") { MagiumBridge.nativeRenameSlot(slot, newName) }
+    }
+
+    fun deleteSlot(slot: Int) {
+        runBridge(onStatus = "Cleared Slot $slot") { MagiumBridge.nativeDeleteSlot(slot) }
+    }
+
+    fun exportString(action: () -> String, onReady: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val env = MagiumBridge.json.decodeFromString<JniEnvelope<String>>(action())
+                if (env.ok && env.data != null) {
+                    onReady(env.data)
+                    _state.value = _state.value.copy(statusMessage = "Copied save string to clipboard")
+                } else {
+                    _state.value = _state.value.copy(errorMessage = env.error ?: "Export failed")
+                }
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(errorMessage = e.message ?: "Export failed")
+            }
+        }
+    }
+
+    fun importSlot(slot: Int, encoded: String) {
+        runBridge(onStatus = "Imported save into Slot $slot") {
+            MagiumBridge.nativeImportSlot(slot, encoded)
+        }
+    }
+
+    fun importAchievements(encoded: String) {
+        runBridge(onStatus = "Achievements imported") {
+            MagiumBridge.nativeImportAchievements(encoded)
+        }
+    }
+
+    fun importAll(encoded: String) {
+        runBridge(incrementScroll = true, onStatus = "All saves and achievements restored") {
+            MagiumBridge.nativeImportAll(encoded)
+        }
+    }
+
+    fun updateSettings(settings: UserSettingsDto) {
+        val prevAuto = _state.value.snapshot?.settings?.autoTranslateStory
+        val payload = MagiumBridge.json.encodeToString(settings)
+        runBridge { MagiumBridge.nativeUpdateSettings(payload) }
+        if (prevAuto != settings.autoTranslateStory) {
+            _state.value.snapshot?.let { snap ->
+                maybeTranslateCurrentScene(snap.copy(settings = settings))
+            }
+        }
+    }
+
+    fun activateCheatMode() {
+        runBridge(onStatus = "Cheat mode activated: 50 available stat points") {
+            MagiumBridge.nativeActivateCheatMode()
+        }
+    }
+
+    fun undoChoice() {
+        runBridge(incrementScroll = true, onStatus = "Rewound to previous scene") {
+            MagiumBridge.nativeUndoChoice()
+        }
+    }
+
+    fun importSmart(slot: Int, raw: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resp = MagiumBridge.nativeImportSmart(slot, raw)
+                val env = MagiumBridge.json.decodeFromString<JniEnvelope<FullUiSnapshotDto>>(resp)
+                if (env.ok && env.data != null) {
+                    val cur = _state.value
+                    _state.value = cur.copy(
+                        loading = false,
+                        snapshot = env.data,
+                        statusMessage = env.navigateTo ?: "Save imported successfully",
+                        errorMessage = null,
+                        sceneScrollToken = cur.sceneScrollToken + 1,
+                    )
+                } else {
+                    _state.value = _state.value.copy(
+                        errorMessage = env.error ?: "Import failed",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(errorMessage = e.message ?: "Import failed")
+            }
+        }
+    }
+
+    fun jumpToBook(book: Int, roseSaved: Boolean) {
+        runBridge(incrementScroll = true, onStatus = "Started Book $book") {
+            MagiumBridge.nativeJumpToBook(book, if (roseSaved) 1 else 0)
+        }
+    }
+
+    fun popAchievementToast() {
+        val cur = _state.value
+        if (cur.toastQueue.isNotEmpty()) {
+            _state.value = cur.copy(toastQueue = cur.toastQueue.drop(1))
+        }
+    }
+
+    fun clearStatus() {
+        _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
+    }
+}

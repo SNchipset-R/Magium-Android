@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Arcane diamond crystal halo -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8BE67"
+        android:strokeWidth="2.4"
+        android:pathData="M54,22 L82,54 L54,86 L26,54 Z" />
+    <!-- Inner Magium stylized M rune + crystal core -->
+    <path
+        android:fillColor="#E8BE67"
+        android:pathData="M34,70 L34,38 L41,38 L54,56 L67,38 L74,38 L74,70 L67.5,70 L67.5,49 L54,66.5 L40.5,49 L40.5,70 Z" />
+    <!-- Glowing arcane star above M -->
+    <path
+        android:fillColor="#5CE0B8"
+        android:pathData="M54,28 L56.5,34.5 L63,37 L56.5,39.5 L54,46 L51.5,39.5 L45,37 L51.5,34.5 Z" />
+</vector>

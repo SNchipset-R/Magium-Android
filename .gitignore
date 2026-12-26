@@ -1,0 +1,19 @@
+# Rust build artifacts
+/target/
+
+# Android / Gradle build outputs
+/android-app/.gradle/
+/android-app/build/
+/android-app/app/build/
+/android-app/local.properties
+*.apk
+*.aab
+*.so
+
+# Upstream clone (cloned separately via README or kept cleanly outside VCS)
+/upstream-magium-dev/
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
