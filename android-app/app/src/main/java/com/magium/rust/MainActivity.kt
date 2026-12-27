@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.magium.rust.ui.components.AchievementToastOverlay
 import com.magium.rust.ui.components.ArcaneBubbleDock
 import com.magium.rust.ui.components.ArcaneHeaderBar
+import com.magium.rust.ui.components.ArcaneVoiceBubble
 import com.magium.rust.ui.screens.*
 import com.magium.rust.ui.theme.LocalMagiumPalette
 import com.magium.rust.ui.theme.MagiumTheme
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UiStrings.ensureLoaded(this)
+        MagiumTtsPrefs.ensureLoaded(this)
         enableEdgeToEdge()
 
         setContent {
@@ -90,6 +92,8 @@ private fun MagiumAppRoot(
     val p = LocalMagiumPalette.current
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val voicePlayback by viewModel.voicePlayback.collectAsState()
+    val ttsPrefs by MagiumTtsPrefs.state.collectAsState()
     var showQuickReaderSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var dockExpanded by remember { mutableStateOf(false) }
@@ -125,6 +129,24 @@ private fun MagiumAppRoot(
     }
 
     val snap = uiState.snapshot
+
+    // Stop speech when leaving English, and handle scene changes (stop or auto-read)
+    val currentLocale = snap?.settings?.locale
+    val currentSceneId = snap?.scene?.id
+    LaunchedEffect(currentLocale) {
+        if (currentLocale != null && currentLocale != "en") {
+            viewModel.voiceStop()
+        }
+    }
+    LaunchedEffect(currentSceneId, uiState.sceneScrollToken) {
+        if (currentSceneId == null) return@LaunchedEffect
+        if (voicePlayback.sceneId.isNotEmpty() && voicePlayback.sceneId != currentSceneId && voicePlayback.sceneId != "__voice_preview__") {
+            viewModel.voiceStop()
+        }
+        if (ttsPrefs.enabled && ttsPrefs.autoReadScenes && currentLocale == "en" && uiState.currentTab == MagiumTab.STORY && uiState.sceneScrollToken > 0L) {
+            viewModel.startVoiceNarrationForCurrentScene()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -262,6 +284,11 @@ private fun MagiumAppRoot(
                             locales = snap.locales,
                             history = snap.history,
                             isTranslating = uiState.isTranslating,
+                            activeSpokenParagraph = if (voicePlayback.isPlaying && voicePlayback.sceneId == activeScene.id) {
+                                voicePlayback.activeParagraphIndex
+                            } else {
+                                -1
+                            },
                             showQuickReaderSheet = showQuickReaderSheet,
                             showHistorySheet = showHistorySheet,
                             scrollToken = uiState.sceneScrollToken,
@@ -360,17 +387,37 @@ private fun MagiumAppRoot(
                             updateInfo = uiState.updateInfo,
                             isCheckingUpdate = uiState.isCheckingUpdate,
                             updateDownloadProgress = uiState.updateDownloadProgress,
+                            voicePlayback = voicePlayback,
                             bottomContentPadding = bottomPad,
                             onUpdateSettings = { viewModel.updateSettings(it) },
                             onActivateCheatMode = { viewModel.activateCheatMode() },
                             onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                             onDownloadUpdate = { viewModel.downloadAndInstallUpdate(context) },
+                            onPreviewVoices = { viewModel.previewCharacterVoices() },
+                            onStopVoices = { viewModel.voiceStop() },
                         )
                         MagiumTab.ABOUT -> AboutScreen(
                             ui = snap.ui,
                             bottomContentPadding = bottomPad,
                         )
                     }
+
+                    // Experimental Floating Character-Voice TTS Bubble right next to the Bubble Dock (English)
+                    val showVoiceBubble = uiState.currentTab == MagiumTab.STORY &&
+                        snap.settings.locale == "en" &&
+                        ttsPrefs.enabled &&
+                        !dockExpanded
+                    ArcaneVoiceBubble(
+                        playback = voicePlayback,
+                        visible = showVoiceBubble,
+                        hapticsEnabled = snap.settings.hapticsEnabled,
+                        batterySaverMode = snap.settings.batterySaverMode,
+                        onTogglePlayPause = { viewModel.toggleVoiceNarration() },
+                        onPrevParagraph = { viewModel.voicePrevParagraph() },
+                        onNextParagraph = { viewModel.voiceNextParagraph() },
+                        onStop = { viewModel.voiceStop() },
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
 
                     ArcaneBubbleDock(
                         currentTab = uiState.currentTab,

@@ -30,10 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magium.rust.LocaleOptionDto
 import com.magium.rust.MagiumTab
+import com.magium.rust.MagiumTtsPrefs
 import com.magium.rust.R
 import com.magium.rust.UiStrings
 import com.magium.rust.UpdateInfo
 import com.magium.rust.UserSettingsDto
+import com.magium.rust.VoicePlaybackState
 import com.magium.rust.ui.components.MagiumPillPrefs
 import com.magium.rust.ui.theme.AllMagiumFonts
 import com.magium.rust.ui.theme.AllMagiumPalettes
@@ -350,18 +352,25 @@ fun SettingsScreen(
     updateInfo: UpdateInfo?,
     isCheckingUpdate: Boolean,
     updateDownloadProgress: Float?,
+    voicePlayback: VoicePlaybackState,
     bottomContentPadding: PaddingValues,
     onUpdateSettings: (UserSettingsDto) -> Unit,
     onActivateCheatMode: () -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
+    onPreviewVoices: () -> Unit,
+    onStopVoices: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
     val context = LocalContext.current
     val loc = settings.locale
     fun t(key: String, fallback: String): String = UiStrings.t(loc, key, fallback)
-    LaunchedEffect(context) { MagiumPillPrefs.ensureLoaded(context) }
+    LaunchedEffect(context) {
+        MagiumPillPrefs.ensureLoaded(context)
+        MagiumTtsPrefs.ensureLoaded(context)
+    }
     val pillPrefs by MagiumPillPrefs.state.collectAsState()
+    val ttsPrefs by MagiumTtsPrefs.state.collectAsState()
     var showCheatConfirm by remember { mutableStateOf(false) }
     var langQuery by remember { mutableStateOf("") }
 
@@ -371,6 +380,7 @@ fun SettingsScreen(
     var magDelayDraft by remember(settings.magnifierDelayMs) { mutableFloatStateOf(settings.magnifierDelayMs.toFloat()) }
     var magRimThickDraft by remember(pillPrefs.rimThicknessDp) { mutableFloatStateOf(pillPrefs.rimThicknessDp) }
     var magOffsetDraft by remember(pillPrefs.offsetAboveFingerDp) { mutableFloatStateOf(pillPrefs.offsetAboveFingerDp.toFloat()) }
+    var ttsRateDraft by remember(ttsPrefs.speechRate) { mutableFloatStateOf(ttsPrefs.speechRate) }
     var fontScaleDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
     var lineHeightDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
     var paraSpaceDraft by remember(settings.paragraphSpacing) { mutableFloatStateOf(settings.paragraphSpacing) }
@@ -491,6 +501,12 @@ fun SettingsScreen(
                         onCheckedChange = { onUpdateSettings(settings.copy(magnifierEnabled = it)) },
                     )
                     if (settings.magnifierEnabled) {
+                        SettingsToggleRow(
+                            title = "Always-on draggable magnifier",
+                            subtitle = "Keeps the glass pill floating on screen so you can drag it freely over any text or scroll underneath it",
+                            checked = pillPrefs.alwaysOn,
+                            onCheckedChange = { checked -> MagiumPillPrefs.update(context) { it.copy(alwaysOn = checked) } },
+                        )
                         // Live preview of the pill border layer
                         val previewBorderColor = when (pillPrefs.rimStyle) {
                             "frost" -> if (p.isDark) Color(0xDDF4F7FF) else Color(0xCCFFFFFF)
@@ -662,6 +678,107 @@ fun SettingsScreen(
                             valueRange = 250f..1000f,
                             colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
                         )
+                    }
+                }
+            }
+
+            // 2b. Experimental: Character-Voice Narration (English Beta)
+            item(key = "experimental_tts_section") {
+                SettingsSectionCard(title = "Experimental: Character Voice TTS", icon = Icons.Rounded.RecordVoiceOver) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = p.goldSoft,
+                            border = BorderStroke(1.dp, p.gold),
+                        ) {
+                            Text(
+                                text = "EXPERIMENTAL · ENGLISH ONLY",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
+                                color = p.gold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        if (voicePlayback.availableEnglishVoices > 0) {
+                            Text(
+                                text = "${voicePlayback.availableEnglishVoices} voices detected",
+                                fontSize = 11.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Adds a floating voice bubble next to the navigation dock that reads English scenes aloud with distinct character voices (Barry, Daren, Kate, Rose, Hadrik, Eiden, Flower, Arraka & more) and situational tones (calm, shouting, whispering, combat, playful, somber, eerie).",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = p.textSecondary,
+                    )
+
+                    SettingsToggleRow(
+                        title = "Show floating TTS bubble next to dock",
+                        subtitle = "Available on the Story screen when Language is set to English",
+                        checked = ttsPrefs.enabled,
+                        onCheckedChange = { checked ->
+                            MagiumTtsPrefs.update(context) { it.copy(enabled = checked) }
+                            if (!checked) onStopVoices()
+                        },
+                    )
+
+                    if (ttsPrefs.enabled) {
+                        SettingsToggleRow(
+                            title = "Character voices & situational tones",
+                            subtitle = "Gives each character their own voice pitch/cadence and reacts to shouting, whispers, combat & mood",
+                            checked = ttsPrefs.expressiveVoices,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(expressiveVoices = checked) } },
+                        )
+
+                        SettingsToggleRow(
+                            title = "Auto-read new scenes",
+                            subtitle = "Automatically begin narrating each scene after picking a choice",
+                            checked = ttsPrefs.autoReadScenes,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(autoReadScenes = checked) } },
+                        )
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Narration Speed", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${String.format("%.2f", ttsRateDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                        }
+                        Slider(
+                            value = ttsRateDraft,
+                            onValueChange = { ttsRateDraft = it },
+                            onValueChangeFinished = { MagiumTtsPrefs.update(context) { it.copy(speechRate = ttsRateDraft) } },
+                            valueRange = 0.75f..1.45f,
+                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (voicePlayback.isPlaying) onStopVoices() else onPreviewVoices()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, p.gold),
+                            ) {
+                                Icon(
+                                    imageVector = if (voicePlayback.isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = p.gold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (voicePlayback.isPlaying) "Stop Sample (${voicePlayback.currentSpeaker})" else "Test Character Voices",
+                                    color = p.gold,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,8 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.magium.rust.HistoryEntryDto
 import com.magium.rust.LocaleOptionDto
 import com.magium.rust.SceneViewDto
@@ -72,6 +77,7 @@ fun StoryScreen(
     locales: List<LocaleOptionDto>,
     history: List<HistoryEntryDto>,
     isTranslating: Boolean,
+    activeSpokenParagraph: Int = -1,
     showQuickReaderSheet: Boolean,
     showHistorySheet: Boolean,
     scrollToken: Long,
@@ -101,6 +107,12 @@ fun StoryScreen(
         else -> 700.dp
     }
 
+    val (magWidthDp, magHeightDp) = when (settings.magnifierSize) {
+        "compact" -> 184.dp to 66.dp
+        "large" -> 284.dp to 98.dp
+        else -> 234.dp to 82.dp
+    }
+
     // Hardware-accelerated pill Magnifier (Android 9+ / API 28+) with crisp thin rim overlay (API 29+)
     val magnifier = remember(
         view,
@@ -114,13 +126,8 @@ fun StoryScreen(
         if (!settings.magnifierEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             null
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val (wDp, hDp) = when (settings.magnifierSize) {
-                "compact" -> 184.dp to 66.dp
-                "large" -> 284.dp to 98.dp
-                else -> 234.dp to 82.dp
-            }
-            val wPx = with(density) { wDp.roundToPx() }
-            val hPx = with(density) { hDp.roundToPx() }
+            val wPx = with(density) { magWidthDp.roundToPx() }
+            val hPx = with(density) { magHeightDp.roundToPx() }
             val rimPx = with(density) { pillPrefs.rimThicknessDp.dp.toPx() }
             val overlayDrawable = createMagnifierPillOverlayDrawable(
                 rimStyle = pillPrefs.rimStyle,
@@ -157,6 +164,36 @@ fun StoryScreen(
     }
 
     var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var alwaysOnLensPos by remember { mutableStateOf<Offset?>(null) }
+
+    val alwaysOnActive = settings.magnifierEnabled &&
+        pillPrefs.alwaysOn &&
+        magnifier != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        !showQuickReaderSheet &&
+        !showHistorySheet
+
+    // Initialize & maintain Always-On Draggable Magnifier position & visibility
+    LaunchedEffect(alwaysOnActive, containerSize, containerRootOffset, alwaysOnLensPos, magnifier) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || magnifier == null) return@LaunchedEffect
+        if (!alwaysOnActive) {
+            if (pillPrefs.alwaysOn) {
+                runCatching { magnifier.dismiss() }
+            }
+            return@LaunchedEffect
+        }
+        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
+        val wPx = with(density) { magWidthDp.toPx() }
+        val hPx = with(density) { magHeightDp.toPx() }
+        val pos = alwaysOnLensPos ?: Offset(
+            x = containerSize.width / 2f,
+            y = (containerSize.height * 0.34f).coerceIn(hPx / 2f + 12f, containerSize.height - hPx / 2f - 90f),
+        ).also { alwaysOnLensPos = it }
+        val cx = (containerRootOffset.x + pos.x).coerceIn(wPx / 2f, containerRootOffset.x + containerSize.width - wPx / 2f)
+        val cy = (containerRootOffset.y + pos.y).coerceIn(containerRootOffset.y + hPx / 2f, containerRootOffset.y + containerSize.height - hPx / 2f)
+        runCatching { magnifier.show(cx, cy, cx, cy) }
+    }
 
     if (showQuickReaderSheet) {
         ModalBottomSheet(
@@ -219,19 +256,49 @@ fun StoryScreen(
             listState.scrollToItem(0)
         }
 
+        // Gently keep the currently spoken paragraph visible during TTS narration
+        LaunchedEffect(activeSpokenParagraph, currentScene.id) {
+            if (activeSpokenParagraph >= 0) {
+                val baseOffset = 1 + (if (currentScene.checkpointReached) 1 else 0) + currentScene.statChecks.size
+                val targetItem = baseOffset + activeSpokenParagraph
+                val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+                if (targetItem !in visible) {
+                    runCatching { listState.animateScrollToItem(targetItem) }
+                }
+            }
+        }
+
+        // Live-refresh the Always-On Magnifier whenever the user scrolls or content updates!
+        LaunchedEffect(listState, alwaysOnActive, magnifier, currentScene.id, isTranslating, activeSpokenParagraph) {
+            if (!alwaysOnActive || magnifier == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@LaunchedEffect
+            runCatching { magnifier.update() }
+            snapshotFlow {
+                Triple(
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset,
+                    listState.isScrollInProgress,
+                )
+            }.collect {
+                runCatching { magnifier.update() }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coords ->
                     containerRootOffset = coords.positionInRoot()
+                    containerSize = coords.size
                 }
                 .pointerInput(
                     magnifier,
                     settings.magnifierEnabled,
+                    pillPrefs.alwaysOn,
                     settings.magnifierDelayMs,
                     settings.hapticsEnabled,
                 ) {
-                    if (magnifier == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@pointerInput
+                    // Press-and-hold magnifier runs only when Always-On draggable mode is OFF
+                    if (magnifier == null || pillPrefs.alwaysOn || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@pointerInput
                     val moveSlopPx = 22f
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -340,16 +407,33 @@ fun StoryScreen(
                     items = currentScene.paragraphs,
                     key = { idx, _ -> "para_${currentScene.id}_$idx" },
                 ) { idx, para ->
-                    IlluminatedParagraph(
-                        text = para,
-                        isOpeningParagraph = idx == 0,
-                        fontScale = settings.fontScale,
-                        lineHeightScale = settings.lineHeightScale,
-                        fontFamilyId = settings.fontFamily,
-                        justifyText = settings.justifyText,
-                        dropCapEnabled = settings.dropCap,
-                        isRtlText = isRtlText,
-                    )
+                    val isSpoken = activeSpokenParagraph == idx
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isSpoken) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(p.goldSoft.copy(alpha = 0.55f))
+                                        .border(1.dp, p.gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        IlluminatedParagraph(
+                            text = para,
+                            isOpeningParagraph = idx == 0,
+                            fontScale = settings.fontScale,
+                            lineHeightScale = settings.lineHeightScale,
+                            fontFamilyId = settings.fontFamily,
+                            justifyText = settings.justifyText,
+                            dropCapEnabled = settings.dropCap,
+                            isRtlText = isRtlText,
+                        )
+                    }
                 }
 
                 if (currentScene.choices.isNotEmpty()) {
@@ -372,6 +456,105 @@ fun StoryScreen(
                     }
                 }
             }
+
+            // Always-On Draggable Magnifier touch target + sleek bottom drag tab
+            // The lens zone itself is 100% transparent so the hardware Magnifier captures clean text
+            // directly underneath it, while the slim handle tab sits just below the lens so your
+            // thumb can drag freely without ever covering the magnified words!
+            val currentPos = alwaysOnLensPos
+            if (alwaysOnActive && currentPos != null && containerSize.width > 0 && containerSize.height > 0) {
+                val wPx = with(density) { magWidthDp.toPx() }
+                val hPx = with(density) { magHeightDp.toPx() }
+                val handleWidthDp = 76.dp
+                val handleHeightDp = 24.dp
+
+                // 1) Transparent drag hit-area over the pill lens itself
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = (currentPos.x - wPx / 2f).roundToInt(),
+                                y = (currentPos.y - hPx / 2f).roundToInt(),
+                            )
+                        }
+                        .size(magWidthDp, magHeightDp)
+                        .pointerInput(containerSize, magWidthDp, magHeightDp) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val prev = alwaysOnLensPos ?: currentPos
+                                val minX = wPx / 2f + 6f
+                                val maxX = (containerSize.width - wPx / 2f - 6f).coerceAtLeast(minX)
+                                val minY = hPx / 2f + 6f
+                                val maxY = (containerSize.height - hPx / 2f - 76f).coerceAtLeast(minY)
+                                alwaysOnLensPos = Offset(
+                                    x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
+                                    y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
+                                )
+                            }
+                        },
+                )
+
+                // 2) Sleek Arcane Drag Handle + Quick Hide Tab tucked just below the pill lens
+                Surface(
+                    shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp, topStart = 6.dp, topEnd = 6.dp),
+                    color = p.surfaceElevated.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, p.gold.copy(alpha = 0.8f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            val handleWPx = with(density) { handleWidthDp.toPx() }
+                            IntOffset(
+                                x = (currentPos.x - handleWPx / 2f).roundToInt(),
+                                y = (currentPos.y + hPx / 2f + with(density) { 4.dp.toPx() }).roundToInt(),
+                            )
+                        }
+                        .size(handleWidthDp, handleHeightDp)
+                        .pointerInput(containerSize, magWidthDp, magHeightDp) {
+                            detectDragGestures { change, dragAmount ->
+                                change.consume()
+                                val prev = alwaysOnLensPos ?: currentPos
+                                val minX = wPx / 2f + 6f
+                                val maxX = (containerSize.width - wPx / 2f - 6f).coerceAtLeast(minX)
+                                val minY = hPx / 2f + 6f
+                                val maxY = (containerSize.height - hPx / 2f - 76f).coerceAtLeast(minY)
+                                alwaysOnLensPos = Offset(
+                                    x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
+                                    y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
+                                )
+                            }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DragIndicator,
+                            contentDescription = "Drag magnifier",
+                            tint = p.gold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        IconButton(
+                            onClick = {
+                                MagiumPillPrefs.update(context) { it.copy(alwaysOn = false) }
+                            },
+                            modifier = Modifier.size(20.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close always-on magnifier",
+                                tint = p.textSecondary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -383,6 +566,8 @@ private fun QuickReaderSheetContent(
     onUpdateSettings: (UserSettingsDto) -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    val context = LocalContext.current
+    val pillPrefs by MagiumPillPrefs.state.collectAsState()
     val loc = settings.locale
     var fontDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
     var lineDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
@@ -430,6 +615,34 @@ private fun QuickReaderSheetContent(
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             color = if (settings.magnifierEnabled) p.gold else p.textSecondary,
                         )
+                    }
+                }
+                if (settings.magnifierEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Surface(
+                        onClick = {
+                            MagiumPillPrefs.update(context) { it.copy(alwaysOn = !it.alwaysOn) }
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (pillPrefs.alwaysOn) p.goldSoft else p.surface,
+                        border = BorderStroke(1.dp, if (pillPrefs.alwaysOn) p.gold else p.border),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenWith,
+                                contentDescription = "Always-on draggable lens",
+                                tint = if (pillPrefs.alwaysOn) p.gold else p.textSecondary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = if (pillPrefs.alwaysOn) "Pin ON" else "Pin",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                                color = if (pillPrefs.alwaysOn) p.gold else p.textSecondary,
+                            )
+                        }
                     }
                 }
                 // Quick Eye Protection Filter Chip

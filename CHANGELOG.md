@@ -4,6 +4,21 @@ All notable changes to **Magium (Android, Linux & Windows)** by **SNchipset** ar
 
 ---
 
+## [v2.2.0] — Always-On Draggable Magnifier & Experimental Character-Voice TTS (English)
+
+### Always-On Draggable Magnifier
+- **Floating Draggable Glass Pill**: Added an **Always-on draggable magnifier** mode inside **Settings → Magnifying Pill** (and a 1-tap `Pin ON/OFF` toggle inside the `Aa` Quick Reader sheet).
+- Drag the magnifying pill freely across the story screen using the lens itself or the slim arcane drag tab tucked directly beneath the pill (so your thumb never blocks the zoomed words), or park it on screen and scroll the story smoothly right underneath it — the lens live-updates at full frame rate as you scroll!
+- Automatically hides while bottom sheets or other tabs are open, and includes a quick `×` button on the drag tab to dismiss instantly.
+
+### Experimental: Floating Character-Voice Text-to-Speech Bubble (English)
+- **Floating Voice Bubble Next to Dock**: Added a compact arcane waveform bubble right beside the collapsed navigation dock on the Story screen (English mode), with a spring-animated live player pill showing the active speaker, situational mood, and `⏮ / ⏯ / ⏭ / ⏹` controls.
+- **Distinct Character Voices (30+ Magium Cast)**: Automatically splits English paragraphs into narration and quoted dialogue, attributes speakers (*Barry, Daren, Kate, Rose, Hadrik, Eiden, Flower, Illuna, Arraka, Melindra, Leila, Cutthroat Dave, Tyrath, Selkram*, and more), and maps each character to a distinct on-device English voice pool, pitch, and speaking cadence.
+- **Dynamic Situation & Emotion Tones**: Modulates pitch, pace, and volume based on dialogue and scene cues (*Calm, Urgent/Shouting, Whisper, Tense/Combat, Playful, Somber, Fierce/Angry, Eerie, Curious*) with natural micro-pauses between speakers and live paragraph highlighting + gentle auto-scroll while reading along.
+- **Dedicated Settings Section**: Added **Settings → Experimental: Character Voice TTS** with bubble toggle, expressive voices toggle, auto-read new scenes toggle, narration speed slider (`0.75×–1.45×`), and an interactive **Test Character Voices** demo button.
+
+---
+
 ## [v2.1.1] — Full 20-Language Settings, Menu & Quick Reader Localization
 - **Complete Settings Localization (All 20 Languages)**: Every section title, toggle, subtitle, slider label, preset chip, search placeholder, preview paragraph, and update control across **Settings**, **Menu**, **Quick Reader (`Aa`)**, **Journey Log**, and the **Update Banner** is now translated into all 20 languages (bundled offline in `assets/ui_strings.json` for instant 0ms language switching).
 - Proper RTL BiDi formatting (`\u200F` + right-aligned preview text) applied for Arabic and Urdu Settings labels too.

@@ -62,6 +62,7 @@ import com.magium.rust.ChoiceViewDto
 import com.magium.rust.MagiumTab
 import com.magium.rust.R
 import com.magium.rust.StatCheckBannerDto
+import com.magium.rust.VoicePlaybackState
 import com.magium.rust.ui.theme.LocalMagiumPalette
 import com.magium.rust.ui.theme.resolveFontFamily
 
@@ -538,6 +539,201 @@ fun ArcaneBubbleDock(
                                         .border(1.5.dp, p.surfaceElevated, CircleShape),
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArcaneSoundWaveIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(21.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = w * 0.11f
+        val cy = h * 0.50f
+        val heights = if (isPlaying) {
+            floatArrayOf(0.28f, 0.62f, 0.88f, 0.54f, 0.30f)
+        } else {
+            floatArrayOf(0.22f, 0.44f, 0.66f, 0.44f, 0.22f)
+        }
+        val xs = floatArrayOf(0.16f, 0.33f, 0.50f, 0.67f, 0.84f)
+        for (i in heights.indices) {
+            val half = (h * heights[i]) / 2f
+            drawLine(
+                color = tint,
+                start = Offset(w * xs[i], cy - half),
+                end = Offset(w * xs[i], cy + half),
+                strokeWidth = sw,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * Experimental floating Character-Voice TTS Bubble positioned cleanly beside the Bubble Dock.
+ * Tapping starts/pauses English character-voice narration; when active, a sleek compact player
+ * pill springs open to show the current character speaker, situational mood, and skip/stop controls.
+ */
+@Composable
+fun ArcaneVoiceBubble(
+    playback: VoicePlaybackState,
+    visible: Boolean,
+    hapticsEnabled: Boolean,
+    batterySaverMode: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onPrevParagraph: () -> Unit,
+    onNextParagraph: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalMagiumPalette.current
+    val haptic = LocalHapticFeedback.current
+    val active = playback.isPlaying || playback.isPaused
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (batterySaverMode) fadeIn(tween(0)) else fadeIn(tween(180)),
+        exit = if (batterySaverMode) fadeOut(tween(0)) else fadeOut(tween(120)),
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 82.dp, top = 14.dp, bottom = 14.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = p.surfaceElevated.copy(alpha = 0.97f),
+            border = BorderStroke(
+                width = if (playback.isPlaying) 1.6.dp else 1.2.dp,
+                color = if (playback.isPlaying) p.gold else p.borderAccent,
+            ),
+            shadowElevation = if (active) 14.dp else 9.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedVisibility(
+                    visible = active,
+                    enter = if (batterySaverMode) fadeIn(tween(0)) else expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ) + fadeIn(tween(160)),
+                    exit = if (batterySaverMode) fadeOut(tween(0)) else shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = tween(140),
+                    ) + fadeOut(tween(120)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.widthIn(min = 64.dp, max = 112.dp),
+                        ) {
+                            Text(
+                                text = playback.currentSpeaker,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                                color = p.gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${playback.currentMood.label}${if (playback.isPaused) " · Paused" else ""}",
+                                fontSize = 9.5.sp,
+                                color = p.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = onPrevParagraph,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous paragraph",
+                                tint = p.textSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onNextParagraph,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next paragraph",
+                                tint = p.textSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onStop,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Stop,
+                                contentDescription = "Stop narration",
+                                tint = p.failure,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Main Voice Orb Button (Play / Pause)
+                Surface(
+                    onClick = {
+                        if (hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onTogglePlayPause()
+                    },
+                    shape = CircleShape,
+                    color = if (playback.isPlaying) p.gold else p.goldSoft,
+                    border = BorderStroke(1.2.dp, p.gold),
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        when {
+                            playback.isPlaying -> Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = "Pause narration",
+                                tint = p.background,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            playback.isPaused -> Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Resume narration",
+                                tint = p.gold,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            else -> ArcaneSoundWaveIcon(
+                                isPlaying = false,
+                                tint = p.gold,
+                            )
+                        }
+                        if (!active) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(p.aura)
+                                    .border(1.dp, p.surfaceElevated, CircleShape),
+                            )
                         }
                     }
                 }

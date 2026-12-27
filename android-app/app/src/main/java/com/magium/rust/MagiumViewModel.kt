@@ -39,6 +39,8 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
     val state: StateFlow<MagiumUiState> = _state.asStateFlow()
 
     private val translator = MagiumTranslator(application.filesDir)
+    private val voiceEngine = MagiumVoiceEngine(application)
+    val voicePlayback: StateFlow<VoicePlaybackState> = voiceEngine.playback
     private var sceneTranslateJob: Job? = null
     private var prefetchJob: Job? = null
     private var bookTranslateJob: Job? = null
@@ -392,7 +394,30 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleVoiceNarration() {
+        val snap = _state.value.snapshot ?: return
+        if (snap.settings.locale != "en") return
+        val scene = snap.scene
+        voiceEngine.togglePlayPause(scene.id, scene.paragraphs)
+    }
+
+    fun startVoiceNarrationForCurrentScene() {
+        val snap = _state.value.snapshot ?: return
+        if (snap.settings.locale != "en") return
+        voiceEngine.speakScene(snap.scene.id, snap.scene.paragraphs, startParagraph = 0)
+    }
+
+    fun voicePrevParagraph() = voiceEngine.skipPrevParagraph()
+    fun voiceNextParagraph() = voiceEngine.skipNextParagraph()
+    fun voiceStop() = voiceEngine.stop()
+    fun previewCharacterVoices() = voiceEngine.previewCharacterSample()
+
     fun clearStatus() {
         _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceEngine.shutdown()
     }
 }

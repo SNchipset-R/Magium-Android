@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class MagnifierPillAppearance(
+    val alwaysOn: Boolean = false,        // Always-on draggable glass magnifier pill
     val rimStyle: String = "gold",        // "gold" | "frost" | "minimal" | "none"
     val rimThicknessDp: Float = 1.6f,     // 1.0f .. 3.0f
     val showReticle: Boolean = true,      // delicate edge ticks marking focal center
@@ -24,6 +25,7 @@ data class MagnifierPillAppearance(
 
 object MagiumPillPrefs {
     private const val PREF_NAME = "magium_pill_ui_prefs"
+    private const val KEY_ALWAYS_ON = "always_on"
     private const val KEY_RIM_STYLE = "rim_style"
     private const val KEY_RIM_THICKNESS = "rim_thickness_dp"
     private const val KEY_SHOW_RETICLE = "show_reticle"
@@ -38,6 +40,7 @@ object MagiumPillPrefs {
         loaded = true
         val sp = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         _state.value = MagnifierPillAppearance(
+            alwaysOn = sp.getBoolean(KEY_ALWAYS_ON, false),
             rimStyle = sp.getString(KEY_RIM_STYLE, "gold") ?: "gold",
             rimThicknessDp = sp.getFloat(KEY_RIM_THICKNESS, 1.6f).coerceIn(1.0f, 3.0f),
             showReticle = sp.getBoolean(KEY_SHOW_RETICLE, true),
@@ -51,6 +54,7 @@ object MagiumPillPrefs {
         _state.value = next
         context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
+            .putBoolean(KEY_ALWAYS_ON, next.alwaysOn)
             .putString(KEY_RIM_STYLE, next.rimStyle)
             .putFloat(KEY_RIM_THICKNESS, next.rimThicknessDp)
             .putBoolean(KEY_SHOW_RETICLE, next.showReticle)
