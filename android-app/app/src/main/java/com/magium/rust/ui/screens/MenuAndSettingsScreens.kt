@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.magium.rust.LocaleOptionDto
 import com.magium.rust.MagiumTab
 import com.magium.rust.R
+import com.magium.rust.UiStrings
 import com.magium.rust.UpdateInfo
 import com.magium.rust.UserSettingsDto
 import com.magium.rust.ui.components.MagiumPillPrefs
@@ -42,6 +43,7 @@ import com.magium.rust.ui.theme.resolveFontFamily
 @Composable
 fun MenuScreen(
     ui: Map<String, String>,
+    locale: String,
     hasCheckpoint: Boolean,
     hasQuickSave: Boolean,
     sceneHeader: String,
@@ -167,7 +169,7 @@ fun MenuScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = p.gold)
-                                Text("Update Ready: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
+                                Text("${UiStrings.t(locale, "menu_update_ready", "Update Ready")}: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
                             }
                             Text(updateInfo.changelog.take(220), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp), color = p.textPrimary)
                             if (updateDownloadProgress != null) {
@@ -183,7 +185,7 @@ fun MenuScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = p.gold, contentColor = p.background),
                                 ) {
-                                    Text("Download & Install v${updateInfo.latestVersion}", fontWeight = FontWeight.Bold)
+                                    Text("${UiStrings.t(locale, "updates_download_install", "Download & Install")} v${updateInfo.latestVersion}", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -203,8 +205,8 @@ fun MenuScreen(
             if (hasQuickSave) {
                 item {
                     MenuActionCard(
-                        title = "Quick Load",
-                        subtitle = "Restore your latest instant quick save",
+                        title = UiStrings.t(locale, "history_quick_load", "Quick Load"),
+                        subtitle = UiStrings.t(locale, "menu_quick_load_sub", "Restore your latest instant quick save"),
                         icon = Icons.Rounded.FlashOn,
                         accent = p.gold,
                         onClick = onQuickLoad,
@@ -214,7 +216,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuLoadCheckpointText"] ?: "Load from last checkpoint",
-                    subtitle = if (hasCheckpoint) "Return to your latest chapter checkpoint" else "No checkpoint saved yet",
+                    subtitle = if (hasCheckpoint) UiStrings.t(locale, "menu_checkpoint_ready_sub", "Return to your latest chapter checkpoint") else UiStrings.t(locale, "menu_checkpoint_none_sub", "No checkpoint saved yet"),
                     icon = Icons.Rounded.Restore,
                     accent = p.success,
                     enabled = hasCheckpoint,
@@ -224,7 +226,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuSaveLoadText"] ?: "Save / Load game",
-                    subtitle = "50 save slots + file backup & import",
+                    subtitle = UiStrings.t(locale, "menu_saves_sub", "50 save slots + file backup & import"),
                     icon = Icons.Rounded.Bookmarks,
                     accent = p.gold,
                     onClick = { onNavigate(MagiumTab.SAVES) },
@@ -233,7 +235,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuAchievementsText"] ?: "Achievements",
-                    subtitle = "Explore trophies across Books 1, 2 & 3",
+                    subtitle = UiStrings.t(locale, "menu_achievements_sub", "Explore trophies across Books 1, 2 & 3"),
                     icon = Icons.Rounded.EmojiEvents,
                     accent = p.magicGold,
                     onClick = { onNavigate(MagiumTab.ACHIEVEMENTS) },
@@ -242,7 +244,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuSettingsText"] ?: "Settings",
-                    subtitle = "Eye filter, magnifier, 10 themes, 8 fonts & 20 languages",
+                    subtitle = UiStrings.t(locale, "menu_settings_sub", "Eye filter, magnifier, 10 themes, 8 fonts & 20 languages"),
                     icon = Icons.Rounded.Tune,
                     accent = p.aura,
                     onClick = { onNavigate(MagiumTab.SETTINGS) },
@@ -250,8 +252,8 @@ fun MenuScreen(
             }
             item {
                 MenuActionCard(
-                    title = if (isCheckingUpdate) "Checking GitHub releases…" else "Check for Updates",
-                    subtitle = "Current version: v$appVersion (GitHub Releases)",
+                    title = if (isCheckingUpdate) UiStrings.t(locale, "menu_checking_updates", "Checking GitHub releases…") else UiStrings.t(locale, "menu_check_updates", "Check for Updates"),
+                    subtitle = "${UiStrings.t(locale, "menu_current_version", "Current version")}: v$appVersion",
                     icon = Icons.Rounded.SystemUpdateAlt,
                     accent = p.success,
                     enabled = !isCheckingUpdate,
@@ -261,7 +263,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuNewGameText"] ?: "New game / Restart book",
-                    subtitle = "Begin anew from Book 1 - Chapter 1",
+                    subtitle = UiStrings.t(locale, "menu_new_game_sub", "Begin anew from Book 1 - Chapter 1"),
                     icon = Icons.Rounded.Refresh,
                     accent = p.failure,
                     onClick = { showNewGameConfirm = true },
@@ -270,7 +272,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuAboutText"] ?: "About",
-                    subtitle = "Tribute to Cristian Mihailescu & credits",
+                    subtitle = UiStrings.t(locale, "menu_about_sub", "Tribute to Cristian Mihailescu & credits"),
                     icon = Icons.Rounded.Info,
                     accent = p.textSecondary,
                     onClick = { onNavigate(MagiumTab.ABOUT) },
@@ -356,6 +358,8 @@ fun SettingsScreen(
 ) {
     val p = LocalMagiumPalette.current
     val context = LocalContext.current
+    val loc = settings.locale
+    fun t(key: String, fallback: String): String = UiStrings.t(loc, key, fallback)
     LaunchedEffect(context) { MagiumPillPrefs.ensureLoaded(context) }
     val pillPrefs by MagiumPillPrefs.state.collectAsState()
     var showCheatConfirm by remember { mutableStateOf(false) }
@@ -415,21 +419,21 @@ fun SettingsScreen(
         ) {
             // 1. Eye Protection Filter Section
             item(key = "eye_filter_section") {
-                SettingsSectionCard(title = "Eye Protection Filter", icon = Icons.Rounded.Visibility) {
+                SettingsSectionCard(title = t("eye_section_title", "Eye Protection Filter"), icon = Icons.Rounded.Visibility) {
                     SettingsToggleRow(
-                        title = "Enable eye protection filter",
-                        subtitle = "Reduces blue light with a warm screen tint across the entire app",
+                        title = t("eye_enable_title", "Enable eye protection filter"),
+                        subtitle = t("eye_enable_sub", "Reduces blue light with a warm screen tint across the entire app"),
                         checked = settings.eyeFilterEnabled,
                         onCheckedChange = { onUpdateSettings(settings.copy(eyeFilterEnabled = it)) },
                     )
                     if (settings.eyeFilterEnabled) {
-                        Text("Filter Tone", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Text(t("eye_tone_label", "Filter Tone"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                         val presets = listOf(
-                            Triple("amber", "Amber", Color(0xFFFFA834)),
-                            Triple("warm", "Warm", Color(0xFFFF9838)),
-                            Triple("sepia", "Sepia", Color(0xFFC48B45)),
-                            Triple("rose", "Rose", Color(0xFFFF8898)),
-                            Triple("night-dim", "Dimmer", Color(0xFF3A3530)),
+                            Triple("amber", t("eye_preset_amber", "Amber"), Color(0xFFFFA834)),
+                            Triple("warm", t("eye_preset_warm", "Warm"), Color(0xFFFF9838)),
+                            Triple("sepia", t("eye_preset_sepia", "Sepia"), Color(0xFFC48B45)),
+                            Triple("rose", t("eye_preset_rose", "Rose"), Color(0xFFFF8898)),
+                            Triple("night-dim", t("eye_preset_dimmer", "Dimmer"), Color(0xFF3A3530)),
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -456,14 +460,14 @@ fun SettingsScreen(
                                                 .background(swatch)
                                                 .border(1.dp, p.border, CircleShape),
                                         )
-                                        Text(label, fontSize = 10.5.sp, color = if (active) p.gold else p.textPrimary, maxLines = 1)
+                                        Text(label, fontSize = 10.5.sp, color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Filter Strength", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text(t("eye_strength_label", "Filter Strength"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${(eyeStrengthDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
@@ -479,10 +483,10 @@ fun SettingsScreen(
 
             // 2. Magnifying Pill Section
             item(key = "magnifier_section") {
-                SettingsSectionCard(title = "Magnifying Pill", icon = Icons.Rounded.ZoomIn) {
+                SettingsSectionCard(title = t("mag_section_title", "Magnifying Pill"), icon = Icons.Rounded.ZoomIn) {
                     SettingsToggleRow(
-                        title = "Enable press-and-hold magnifying pill",
-                        subtitle = "Press and hold on any story text to reveal a floating zoomed pill lens with a crisp thin rim",
+                        title = t("mag_enable_title", "Enable press-and-hold magnifying pill"),
+                        subtitle = t("mag_enable_sub", "Press and hold on any story text to reveal a floating zoomed pill lens with a crisp thin rim"),
                         checked = settings.magnifierEnabled,
                         onCheckedChange = { onUpdateSettings(settings.copy(magnifierEnabled = it)) },
                     )
@@ -557,13 +561,13 @@ fun SettingsScreen(
                             }
                         }
 
-                        Text("Pill Border Layer", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Text(t("mag_rim_label", "Pill Border Layer"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(
-                                "gold" to "Gold Rim",
-                                "frost" to "Frost",
-                                "minimal" to "Thin Ink",
-                                "none" to "Off",
+                                "gold" to t("mag_rim_gold", "Gold Rim"),
+                                "frost" to t("mag_rim_frost", "Frost"),
+                                "minimal" to t("mag_rim_minimal", "Thin Ink"),
+                                "none" to t("mag_rim_off", "Off"),
                             ).forEach { (id, label) ->
                                 val active = pillPrefs.rimStyle == id
                                 Surface(
@@ -573,8 +577,8 @@ fun SettingsScreen(
                                     color = if (active) p.goldSoft else p.surfaceElevated,
                                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                                 ) {
-                                    Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1)
+                                    Box(Modifier.padding(vertical = 8.dp, horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -582,7 +586,7 @@ fun SettingsScreen(
 
                         if (pillPrefs.rimStyle != "none") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Border Layer Thickness", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                                Text(t("mag_rim_thick_label", "Border Layer Thickness"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                                 Text("${String.format("%.1f", magRimThickDraft)} dp", style = MaterialTheme.typography.labelLarge, color = p.gold)
                             }
                             Slider(
@@ -595,14 +599,14 @@ fun SettingsScreen(
                         }
 
                         SettingsToggleRow(
-                            title = "Show edge focus ticks",
-                            subtitle = "Tiny top & bottom center ticks on the pill rim to align with your text",
+                            title = t("mag_reticle_title", "Show edge focus ticks"),
+                            subtitle = t("mag_reticle_sub", "Tiny top & bottom center ticks on the pill rim to align with your text"),
                             checked = pillPrefs.showReticle,
                             onCheckedChange = { checked -> MagiumPillPrefs.update(context) { it.copy(showReticle = checked) } },
                         )
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Zoom Magnification", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text(t("mag_zoom_label", "Zoom Magnification"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${String.format("%.2f", magZoomDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
@@ -613,9 +617,13 @@ fun SettingsScreen(
                             colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
                         )
 
-                        Text("Pill Size", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Text(t("mag_size_label", "Pill Size"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("compact" to "Compact", "medium" to "Medium", "large" to "Large").forEach { (id, label) ->
+                            listOf(
+                                "compact" to t("mag_size_compact", "Compact"),
+                                "medium" to t("mag_size_medium", "Medium"),
+                                "large" to t("mag_size_large", "Large"),
+                            ).forEach { (id, label) ->
                                 val active = settings.magnifierSize == id
                                 Surface(
                                     onClick = { onUpdateSettings(settings.copy(magnifierSize = id)) },
@@ -624,15 +632,15 @@ fun SettingsScreen(
                                     color = if (active) p.goldSoft else p.surfaceElevated,
                                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                                 ) {
-                                    Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
+                                    Box(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Lens Height Above Finger", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text(t("mag_offset_label", "Lens Height Above Finger"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${magOffsetDraft.toInt()} dp", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
@@ -644,7 +652,7 @@ fun SettingsScreen(
                         )
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Hold Duration", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text(t("mag_delay_label", "Hold Duration"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${magDelayDraft.toInt()} ms", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
@@ -660,7 +668,7 @@ fun SettingsScreen(
 
             // 3. 10 Curated Themes
             item(key = "theme_picker") {
-                SettingsSectionCard(title = "Themes (${AllMagiumPalettes.size})", icon = Icons.Rounded.Palette) {
+                SettingsSectionCard(title = "${t("themes_section_title", "Themes")} (${AllMagiumPalettes.size})", icon = Icons.Rounded.Palette) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         AllMagiumPalettes.chunked(2).forEach { rowPals ->
                             Row(
@@ -722,7 +730,7 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Translate,
                 ) {
                     Text(
-                        text = "English & Français use native built-in game files. All other 18 languages (Arabic LTR, Indian & global) protect character names like \"Rose\" and pre-cache upcoming scenes for instant loading.",
+                        text = t("lang_info", "English & Français use native built-in game files. All other 18 languages protect character names and pre-cache upcoming scenes for instant loading."),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = p.textSecondary,
                     )
@@ -731,7 +739,7 @@ fun SettingsScreen(
                         onValueChange = { langQuery = it },
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = p.textSecondary) },
-                        placeholder = { Text("Search 20 languages…", color = p.textSecondary) },
+                        placeholder = { Text(t("lang_search_hint", "Search 20 languages…"), color = p.textSecondary) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -776,8 +784,8 @@ fun SettingsScreen(
                     }
 
                     SettingsToggleRow(
-                        title = "Auto-translate story scenes",
-                        subtitle = "Fast parallel translation with offline caching for non-native languages",
+                        title = t("lang_auto_title", "Auto-translate story scenes"),
+                        subtitle = t("lang_auto_sub", "Fast parallel translation with offline caching for non-native languages"),
                         checked = settings.autoTranslateStory,
                         onCheckedChange = { onUpdateSettings(settings.copy(autoTranslateStory = it)) },
                     )
@@ -786,8 +794,8 @@ fun SettingsScreen(
 
             // 5. Typography, 8 Bundled Fonts & Layout Customization
             item(key = "typography_settings") {
-                SettingsSectionCard(title = "Typography & Layout", icon = Icons.Rounded.TextFields) {
-                    Text("Font Family (${AllMagiumFonts.size} fonts)", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                SettingsSectionCard(title = t("typo_section_title", "Typography & Layout"), icon = Icons.Rounded.TextFields) {
+                    Text("${t("typo_font_family", "Font Family")} (${AllMagiumFonts.size} ${t("typo_fonts_unit", "fonts")})", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AllMagiumFonts.chunked(2).forEach { rowFonts ->
                             Row(
@@ -819,9 +827,13 @@ fun SettingsScreen(
                         }
                     }
 
-                    Text("Choice Card Style", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    Text(t("typo_choice_style", "Choice Card Style"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("pillar" to "Accent Pillar", "card" to "Rounded Card", "minimal" to "Minimal").forEach { (id, label) ->
+                        listOf(
+                            "pillar" to t("typo_choice_pillar", "Accent Pillar"),
+                            "card" to t("typo_choice_card", "Rounded Card"),
+                            "minimal" to t("typo_choice_minimal", "Minimal"),
+                        ).forEach { (id, label) ->
                             val active = settings.choiceStyle == id
                             Surface(
                                 onClick = { onUpdateSettings(settings.copy(choiceStyle = id)) },
@@ -830,16 +842,20 @@ fun SettingsScreen(
                                 color = if (active) p.goldSoft else p.surfaceElevated,
                                 border = BorderStroke(1.dp, if (active) p.gold else p.border),
                             ) {
-                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.gold else p.textPrimary)
+                                Box(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
                     }
 
-                    Text("Page Width", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    Text(t("typo_page_width", "Page Width"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("compact" to "Compact", "balanced" to "Balanced", "wide" to "Wide").forEach { (id, label) ->
+                        listOf(
+                            "compact" to t("typo_width_compact", "Compact"),
+                            "balanced" to t("typo_width_balanced", "Balanced"),
+                            "wide" to t("typo_width_wide", "Wide"),
+                        ).forEach { (id, label) ->
                             val active = settings.readingWidth == id
                             Surface(
                                 onClick = { onUpdateSettings(settings.copy(readingWidth = id)) },
@@ -848,15 +864,15 @@ fun SettingsScreen(
                                 color = if (active) p.goldSoft else p.surfaceElevated,
                                 border = BorderStroke(1.dp, if (active) p.gold else p.border),
                             ) {
-                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
+                                Box(Modifier.padding(vertical = 9.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Font Size", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text(t("typo_font_size", "Font Size"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                         Text("${(fontScaleDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
                     }
                     Slider(
@@ -868,7 +884,7 @@ fun SettingsScreen(
                     )
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Line Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text(t("typo_line_spacing", "Line Spacing"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                         Text("${(lineHeightDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
                     }
                     Slider(
@@ -880,7 +896,7 @@ fun SettingsScreen(
                     )
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Paragraph Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text(t("typo_para_spacing", "Paragraph Spacing"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                         Text("${(paraSpaceDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
                     }
                     Slider(
@@ -898,12 +914,12 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "They say there is a very fine line between bravery and stupidity. As I stand here in the middle of this forest...",
+                            text = t("typo_preview_sample", "They say there is a very fine line between bravery and stupidity. As I stand here in the middle of this forest..."),
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontFamily = resolveFontFamily(settings.fontFamily),
                                 fontSize = (17.5f * fontScaleDraft).sp,
                                 lineHeight = (29.0f * fontScaleDraft * lineHeightDraft).sp,
-                                textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
+                                textAlign = if (settings.justifyText) TextAlign.Justify else if (loc == "ar" || loc == "ur") TextAlign.Right else TextAlign.Start,
                             ),
                             color = p.textPrimary,
                             modifier = Modifier.padding(14.dp),
@@ -914,34 +930,34 @@ fun SettingsScreen(
 
             // 6. Battery & Reader Experience
             item(key = "battery_and_reader") {
-                SettingsSectionCard(title = "Battery & Reader Experience", icon = Icons.Rounded.BatterySaver) {
+                SettingsSectionCard(title = t("battery_section_title", "Battery & Reader Experience"), icon = Icons.Rounded.BatterySaver) {
                     SettingsToggleRow(
-                        title = "Battery Saver Mode",
-                        subtitle = "Disables animations & predictive pre-fetching to maximize battery life",
+                        title = t("battery_saver_title", "Battery Saver Mode"),
+                        subtitle = t("battery_saver_sub", "Disables animations & predictive pre-fetching to maximize battery life"),
                         checked = settings.batterySaverMode,
                         onCheckedChange = { onUpdateSettings(settings.copy(batterySaverMode = it)) },
                     )
                     SettingsToggleRow(
-                        title = "Justified paragraphs",
-                        subtitle = "Align story text evenly to both margins",
+                        title = t("reader_justify_title", "Justified paragraphs"),
+                        subtitle = t("reader_justify_sub", "Align story text evenly to both margins"),
                         checked = settings.justifyText,
                         onCheckedChange = { onUpdateSettings(settings.copy(justifyText = it)) },
                     )
                     SettingsToggleRow(
-                        title = "Illuminated drop caps",
-                        subtitle = "Highlight the opening letter of each scene",
+                        title = t("reader_dropcap_title", "Illuminated drop caps"),
+                        subtitle = t("reader_dropcap_sub", "Highlight the opening letter of each scene"),
                         checked = settings.dropCap,
                         onCheckedChange = { onUpdateSettings(settings.copy(dropCap = it)) },
                     )
                     SettingsToggleRow(
-                        title = "Haptic feedback",
-                        subtitle = "Subtle tactile pulse when making choices",
+                        title = t("reader_haptics_title", "Haptic feedback"),
+                        subtitle = t("reader_haptics_sub", "Subtle tactile pulse when making choices"),
                         checked = settings.hapticsEnabled,
                         onCheckedChange = { onUpdateSettings(settings.copy(hapticsEnabled = it)) },
                     )
                     SettingsToggleRow(
-                        title = "Keep screen awake",
-                        subtitle = "Prevent the display from dimming while reading",
+                        title = t("reader_awake_title", "Keep screen awake"),
+                        subtitle = t("reader_awake_sub", "Prevent the display from dimming while reading"),
                         checked = settings.keepScreenOn,
                         onCheckedChange = { onUpdateSettings(settings.copy(keepScreenOn = it)) },
                     )
@@ -950,9 +966,9 @@ fun SettingsScreen(
 
             // 7. In-App GitHub Updater
             item(key = "updater_section") {
-                SettingsSectionCard(title = "App Updates (GitHub Releases)", icon = Icons.Rounded.SystemUpdate) {
+                SettingsSectionCard(title = t("updates_section_title", "App Updates (GitHub Releases)"), icon = Icons.Rounded.SystemUpdate) {
                     Text(
-                        text = "Installed version: v$appVersion • Source: SNchipset-R/Magium-Android",
+                        text = "${t("updates_installed_prefix", "Installed version")}: v$appVersion • ${t("updates_source_label", "Source")}: SNchipset-R/Magium-Android",
                         style = MaterialTheme.typography.bodyMedium,
                         color = p.textSecondary,
                     )
@@ -967,7 +983,7 @@ fun SettingsScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text("New version available: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
+                                Text("${t("updates_new_available", "New version available")}: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
                                 Text(updateInfo.changelog, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = p.textPrimary)
                                 if (updateDownloadProgress != null) {
                                     LinearProgressIndicator(
@@ -982,7 +998,7 @@ fun SettingsScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = p.gold, contentColor = p.background),
                                     ) {
-                                        Text("Download & Install Update", fontWeight = FontWeight.Bold)
+                                        Text(t("updates_download_install", "Download & Install Update"), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -996,7 +1012,7 @@ fun SettingsScreen(
                         border = BorderStroke(1.dp, p.borderAccent),
                     ) {
                         Text(
-                            text = if (isCheckingUpdate) "Checking GitHub…" else "Check for Updates Now",
+                            text = if (isCheckingUpdate) t("updates_checking", "Checking GitHub…") else t("updates_check_now", "Check for Updates Now"),
                             color = p.gold,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1026,7 +1042,7 @@ fun SettingsScreen(
                                 color = p.textPrimary,
                             )
                             Text(
-                                text = "Grant 50 available stat points to your current run",
+                                text = t("cheat_sub", "Grant 50 available stat points to your current run"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = p.textSecondary,
                             )

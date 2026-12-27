@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UiStrings.ensureLoaded(this)
         enableEdgeToEdge()
 
         setContent {
@@ -206,6 +207,7 @@ private fun MagiumAppRoot(
                         // Subtle dismissible update banner when a newer GitHub Release exists
                         val up = uiState.updateInfo
                         if (up != null && up.isNewer && !uiState.updateDismissed) {
+                            val loc = snap.settings.locale
                             Surface(
                                 color = p.goldSoft,
                                 border = BorderStroke(0.5.dp, p.gold),
@@ -218,7 +220,7 @@ private fun MagiumAppRoot(
                                 ) {
                                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = "Magium v${up.latestVersion} available",
+                                        text = "Magium v${up.latestVersion} ${UiStrings.t(loc, "banner_available", "available")}",
                                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                                         color = p.gold,
                                         modifier = Modifier.weight(1f),
@@ -227,7 +229,7 @@ private fun MagiumAppRoot(
                                         onClick = { viewModel.downloadAndInstallUpdate(context) },
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                     ) {
-                                        Text("Update", color = p.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(UiStrings.t(loc, "banner_update", "Update"), color = p.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                     IconButton(
                                         onClick = { viewModel.dismissUpdateBanner() },
@@ -334,6 +336,7 @@ private fun MagiumAppRoot(
                         )
                         MagiumTab.MENU -> MenuScreen(
                             ui = snap.ui,
+                            locale = snap.settings.locale,
                             hasCheckpoint = activeScene.hasCheckpoint,
                             hasQuickSave = activeScene.hasQuickSave,
                             sceneHeader = activeScene.header,

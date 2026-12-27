@@ -4,6 +4,12 @@ All notable changes to **Magium (Android, Linux & Windows)** by **SNchipset** ar
 
 ---
 
+## [v2.1.1] — Full 20-Language Settings, Menu & Quick Reader Localization
+- **Complete Settings Localization (All 20 Languages)**: Every section title, toggle, subtitle, slider label, preset chip, search placeholder, preview paragraph, and update control across **Settings**, **Menu**, **Quick Reader (`Aa`)**, **Journey Log**, and the **Update Banner** is now translated into all 20 languages (bundled offline in `assets/ui_strings.json` for instant 0ms language switching).
+- Proper RTL BiDi formatting (`\u200F` + right-aligned preview text) applied for Arabic and Urdu Settings labels too.
+
+---
+
 ## [v2.1.0] — Magnifying Pill Rim Layer & Arabic BiDi Name-Ordering Fix
 
 ### Magnifying Pill Upgrade

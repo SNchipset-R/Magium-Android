@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.magium.rust.HistoryEntryDto
 import com.magium.rust.LocaleOptionDto
 import com.magium.rust.SceneViewDto
+import com.magium.rust.UiStrings
 import com.magium.rust.UserSettingsDto
 import com.magium.rust.ui.components.ArcaneChoiceCard
 import com.magium.rust.ui.components.ArcaneDivider
@@ -179,6 +180,7 @@ fun StoryScreen(
         ) {
             StoryHistorySheetContent(
                 history = history,
+                locale = settings.locale,
                 hasQuickSave = scene.hasQuickSave,
                 hasCheckpoint = scene.hasCheckpoint,
                 canUndo = scene.canUndo,
@@ -310,7 +312,7 @@ fun StoryScreen(
                                     color = p.gold,
                                 )
                                 Text(
-                                    text = "Translating…",
+                                    text = UiStrings.t(settings.locale, "story_translating", "Translating…"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                                     color = p.gold,
                                 )
@@ -381,6 +383,7 @@ private fun QuickReaderSheetContent(
     onUpdateSettings: (UserSettingsDto) -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    val loc = settings.locale
     var fontDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
     var lineDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
     var eyeDraft by remember(settings.eyeFilterStrength) { mutableFloatStateOf(settings.eyeFilterStrength) }
@@ -399,7 +402,7 @@ private fun QuickReaderSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Quick Reader",
+                text = UiStrings.t(loc, "qr_title", "Quick Reader"),
                 style = MaterialTheme.typography.titleLarge,
                 color = p.gold,
             )
@@ -423,7 +426,7 @@ private fun QuickReaderSheetContent(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = if (settings.magnifierEnabled) "Lens ON" else "Lens",
+                            text = if (settings.magnifierEnabled) UiStrings.t(loc, "qr_lens_on", "Lens ON") else UiStrings.t(loc, "qr_lens", "Lens"),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             color = if (settings.magnifierEnabled) p.gold else p.textSecondary,
                         )
@@ -448,7 +451,7 @@ private fun QuickReaderSheetContent(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = if (settings.eyeFilterEnabled) "Eye ON" else "Eye Filter",
+                            text = if (settings.eyeFilterEnabled) UiStrings.t(loc, "qr_eye_on", "Eye ON") else UiStrings.t(loc, "qr_eye_filter", "Eye Filter"),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
                             color = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
                         )
@@ -459,7 +462,7 @@ private fun QuickReaderSheetContent(
 
         if (settings.eyeFilterEnabled) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Eye Filter Warmth", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text(UiStrings.t(loc, "qr_eye_warmth", "Eye Filter Warmth"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 Text("${(eyeDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
             }
             Slider(
@@ -537,7 +540,7 @@ private fun QuickReaderSheetContent(
         // Debounced Font Size & Line Spacing Sliders (zero disk-write spam!)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Font Size", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text(UiStrings.t(loc, "typo_font_size", "Font Size"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 Text("${(fontDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
             }
             Slider(
@@ -548,7 +551,7 @@ private fun QuickReaderSheetContent(
                 colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Line Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text(UiStrings.t(loc, "typo_line_spacing", "Line Spacing"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                 Text("${(lineDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
             }
             Slider(
@@ -590,6 +593,7 @@ private fun QuickReaderSheetContent(
 @Composable
 private fun StoryHistorySheetContent(
     history: List<HistoryEntryDto>,
+    locale: String,
     hasQuickSave: Boolean,
     hasCheckpoint: Boolean,
     canUndo: Boolean,
@@ -608,7 +612,7 @@ private fun StoryHistorySheetContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "Journey Log",
+            text = UiStrings.t(locale, "history_title", "Journey Log"),
             style = MaterialTheme.typography.titleLarge,
             color = p.gold,
         )
@@ -626,7 +630,7 @@ private fun StoryHistorySheetContent(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Undo", color = p.gold, fontSize = 12.5.sp)
+                    Text(UiStrings.t(locale, "history_undo", "Undo"), color = p.gold, fontSize = 12.5.sp)
                 }
             }
             Button(
@@ -638,7 +642,7 @@ private fun StoryHistorySheetContent(
             ) {
                 Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Quick Load", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text(UiStrings.t(locale, "history_quick_load", "Quick Load"), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             }
             OutlinedButton(
                 enabled = hasCheckpoint,
@@ -647,13 +651,13 @@ private fun StoryHistorySheetContent(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, p.borderAccent),
             ) {
-                Text("Checkpoint", color = p.gold, fontSize = 12.5.sp)
+                Text(UiStrings.t(locale, "history_checkpoint", "Checkpoint"), color = p.gold, fontSize = 12.5.sp)
             }
         }
 
         if (history.isEmpty()) {
             Text(
-                text = "Your recent choices in this session will appear here.",
+                text = UiStrings.t(locale, "history_empty", "Your recent choices in this session will appear here."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = p.textSecondary,
                 modifier = Modifier.padding(vertical = 16.dp),
