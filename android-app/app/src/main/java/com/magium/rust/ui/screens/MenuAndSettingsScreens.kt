@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -359,6 +361,7 @@ fun SettingsScreen(
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onPreviewVoices: () -> Unit,
+    onPreviewArabicVoice: (String) -> Unit,
     onStopVoices: () -> Unit,
     onVoicePrefsChanged: () -> Unit,
 ) {
@@ -382,6 +385,7 @@ fun SettingsScreen(
     var magRimThickDraft by remember(pillPrefs.rimThicknessDp) { mutableFloatStateOf(pillPrefs.rimThicknessDp) }
     var magOffsetDraft by remember(pillPrefs.offsetAboveFingerDp) { mutableFloatStateOf(pillPrefs.offsetAboveFingerDp.toFloat()) }
     var ttsRateDraft by remember(ttsPrefs.speechRate) { mutableFloatStateOf(ttsPrefs.speechRate) }
+    var ttsPitchDraft by remember(ttsPrefs.narratorPitch) { mutableFloatStateOf(ttsPrefs.narratorPitch) }
     var fontScaleDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
     var lineHeightDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
     var paraSpaceDraft by remember(settings.paragraphSpacing) { mutableFloatStateOf(settings.paragraphSpacing) }
@@ -503,8 +507,8 @@ fun SettingsScreen(
                     )
                     if (settings.magnifierEnabled) {
                         SettingsToggleRow(
-                            title = "Always-on draggable magnifier",
-                            subtitle = "Keeps the glass pill floating on screen so you can drag it freely over any text or scroll underneath it",
+                            title = t("mag_always_on_title", "Always-on draggable magnifier"),
+                            subtitle = t("mag_always_on_sub", "Keeps the glass pill floating on screen so you can drag it freely edge-to-edge or scroll underneath it"),
                             checked = pillPrefs.alwaysOn,
                             onCheckedChange = { checked -> MagiumPillPrefs.update(context) { it.copy(alwaysOn = checked) } },
                         )
@@ -683,9 +687,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 2b. Experimental: Character-Voice Narration (English Beta)
+            // 2b. Experimental: Narrator & Character-Voice TTS (Arabic & English)
             item(key = "experimental_tts_section") {
-                SettingsSectionCard(title = "Experimental: Character Voice TTS", icon = Icons.Rounded.RecordVoiceOver) {
+                val isAr = loc == "ar"
+                SettingsSectionCard(
+                    title = t("tts_section_title", "Experimental: Narrator & Character TTS"),
+                    icon = Icons.Rounded.RecordVoiceOver,
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -696,32 +704,35 @@ fun SettingsScreen(
                             border = BorderStroke(1.dp, p.gold),
                         ) {
                             Text(
-                                text = "EXPERIMENTAL · ENGLISH ONLY",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
+                                text = t("tts_badge", "EXPERIMENTAL · ARABIC & ENGLISH"),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp, letterSpacing = 0.6.sp),
                                 color = p.gold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
-                        if (voicePlayback.availableEnglishVoices > 0) {
-                            Text(
-                                text = "${voicePlayback.narratorVoiceLabel} · ${voicePlayback.hdNeuralVoicesCount} HD",
-                                fontSize = 11.sp,
-                                color = p.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        val statusBadge = if (isAr) {
+                            "${voicePlayback.narratorVoiceLabelAr} · ${voicePlayback.hdArabicNeuralCount} HD"
+                        } else {
+                            "${voicePlayback.narratorVoiceLabelEn} · ${voicePlayback.hdEnglishNeuralCount} HD"
                         }
+                        Text(
+                            text = statusBadge,
+                            fontSize = 11.sp,
+                            color = p.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
 
                     Text(
-                        text = "Adds a floating voice bubble next to the navigation dock that reads English scenes aloud with a Male Narrator, distinct HD neural character voices (Barry, Daren, Kate, Rose, Hadrik, Eiden, Flower, Arraka & more), and natural situational tones.",
+                        text = t("tts_desc", "Floating voice bubble next to the dock that narrates Arabic & English scenes with a Male Narrator, HD Neural character voices, and natural situational emotions."),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = p.textSecondary,
                     )
 
                     SettingsToggleRow(
-                        title = "Show floating TTS bubble next to dock",
-                        subtitle = "Available on the Story screen when Language is set to English",
+                        title = t("tts_enable_title", "Show floating TTS bubble next to dock"),
+                        subtitle = t("tts_enable_sub", "Available on the Story screen for Arabic & English"),
                         checked = ttsPrefs.enabled,
                         onCheckedChange = { checked ->
                             MagiumTtsPrefs.update(context) { it.copy(enabled = checked) }
@@ -731,8 +742,8 @@ fun SettingsScreen(
 
                     if (ttsPrefs.enabled) {
                         SettingsToggleRow(
-                            title = "Use best HD Neural voices (most human)",
-                            subtitle = "Prioritizes studio-grade Google Neural voice models when online, with automatic offline fallback",
+                            title = t("tts_neural_title", "Use best HD Neural voices (most human)"),
+                            subtitle = t("tts_neural_sub", "Prioritizes studio-grade Neural voice models when online, with automatic offline fallback"),
                             checked = ttsPrefs.preferNeuralOnline,
                             onCheckedChange = { checked ->
                                 MagiumTtsPrefs.update(context) { it.copy(preferNeuralOnline = checked) }
@@ -740,9 +751,66 @@ fun SettingsScreen(
                             },
                         )
 
-                        Text("Narrator Voice (Male)", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        // Arabic Voice Picker (every real Arabic voice detected on the device + Auto Best Male HD!)
+                        Text(
+                            text = "${t("tts_ar_voice_label", "Arabic Narrator Voice")} (${voicePlayback.availableArabicVoices})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = p.textSecondary,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val autoSelected = ttsPrefs.arabicNarratorVoiceId == "auto"
+                            Surface(
+                                onClick = {
+                                    MagiumTtsPrefs.update(context) { it.copy(arabicNarratorVoiceId = "auto") }
+                                    onVoicePrefsChanged()
+                                    onPreviewArabicVoice("auto")
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (autoSelected) p.goldSoft else p.surfaceElevated,
+                                border = BorderStroke(1.dp, if (autoSelected) p.gold else p.border),
+                            ) {
+                                Text(
+                                    text = t("tts_ar_voice_auto", "Auto (Best Male HD)"),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                                    color = if (autoSelected) p.gold else p.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                )
+                            }
+                            voicePlayback.arabicVoiceChoices.forEach { choice ->
+                                val active = ttsPrefs.arabicNarratorVoiceId == choice.id
+                                Surface(
+                                    onClick = {
+                                        MagiumTtsPrefs.update(context) { it.copy(arabicNarratorVoiceId = choice.id) }
+                                        onVoicePrefsChanged()
+                                        onPreviewArabicVoice(choice.id)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Text(
+                                        text = choice.label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                                        color = if (active) p.gold else p.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // English Male Narrator Accent Selector
+                        Text(t("tts_en_accent_label", "English Narrator Accent (Male)"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("US" to "US Male", "GB" to "UK Male", "AU" to "AU Male").forEach { (id, label) ->
+                            listOf(
+                                "US" to t("tts_accent_us", "US Male"),
+                                "GB" to t("tts_accent_uk", "UK Male"),
+                                "AU" to t("tts_accent_au", "AU Male"),
+                            ).forEach { (id, label) ->
                                 val active = ttsPrefs.narratorAccent == id
                                 Surface(
                                     onClick = {
@@ -754,64 +822,162 @@ fun SettingsScreen(
                                     color = if (active) p.goldSoft else p.surfaceElevated,
                                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                                 ) {
-                                    Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
+                                    Box(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
                         }
 
-                        SettingsToggleRow(
-                            title = "Character voices & situational tones",
-                            subtitle = "Gives each character their own distinct HD neural voice and natural emotional delivery",
-                            checked = ttsPrefs.expressiveVoices,
-                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(expressiveVoices = checked) } },
-                        )
+                        // 4 Storytelling Styles
+                        Text(t("tts_style_label", "Narration Style"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "storyteller" to t("tts_style_story", "Storyteller"),
+                                "dramatic" to t("tts_style_dramatic", "Dramatic"),
+                                "calm" to t("tts_style_calm", "Calm"),
+                                "energetic" to t("tts_style_energetic", "Lively"),
+                            ).forEach { (id, label) ->
+                                val active = ttsPrefs.readingStyle == id
+                                Surface(
+                                    onClick = { MagiumTtsPrefs.update(context) { it.copy(readingStyle = id) } },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Box(Modifier.padding(vertical = 8.dp, horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
 
-                        SettingsToggleRow(
-                            title = "Auto-read new scenes",
-                            subtitle = "Automatically begin narrating each scene after picking a choice",
-                            checked = ttsPrefs.autoReadScenes,
-                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(autoReadScenes = checked) } },
-                        )
-
+                        // Narrator Pitch Slider
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Narration Speed", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text(t("tts_pitch_label", "Narrator Voice Depth / Pitch"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${String.format("%.2f", ttsPitchDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                        }
+                        Slider(
+                            value = ttsPitchDraft,
+                            onValueChange = { ttsPitchDraft = it },
+                            onValueChangeFinished = { MagiumTtsPrefs.update(context) { it.copy(narratorPitch = ttsPitchDraft) } },
+                            valueRange = 0.80f..1.15f,
+                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                        )
+
+                        // Narration Speed Slider
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(t("tts_speed_label", "Narration Speed"), style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${String.format("%.2f", ttsRateDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
                             value = ttsRateDraft,
                             onValueChange = { ttsRateDraft = it },
                             onValueChangeFinished = { MagiumTtsPrefs.update(context) { it.copy(speechRate = ttsRateDraft) } },
-                            valueRange = 0.75f..1.45f,
+                            valueRange = 0.70f..1.50f,
                             colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (voicePlayback.isPlaying) onStopVoices() else onPreviewVoices()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, p.gold),
-                            ) {
-                                Icon(
-                                    imageVector = if (voicePlayback.isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = p.gold,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (voicePlayback.isPlaying) "Stop Sample (${voicePlayback.currentSpeaker})" else "Test Character Voices",
-                                    color = p.gold,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                        // Paragraph Pause Length
+                        Text(t("tts_pause_label", "Pause Between Paragraphs"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                150L to t("tts_pause_short", "Short"),
+                                320L to t("tts_pause_natural", "Natural"),
+                                550L to t("tts_pause_book", "Audiobook"),
+                            ).forEach { (ms, label) ->
+                                val active = ttsPrefs.paragraphPauseMs == ms
+                                Surface(
+                                    onClick = { MagiumTtsPrefs.update(context) { it.copy(paragraphPauseMs = ms) } },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Box(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
+                        }
+
+                        // Sleep Timer
+                        Text(t("tts_sleep_label", "Sleep Timer"), style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                0 to t("mag_rim_off", "Off"),
+                                10 to "10m",
+                                20 to "20m",
+                                30 to "30m",
+                            ).forEach { (mins, label) ->
+                                val active = ttsPrefs.sleepTimerMinutes == mins
+                                Surface(
+                                    onClick = { MagiumTtsPrefs.update(context) { it.copy(sleepTimerMinutes = mins) } },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp), color = if (active) p.gold else p.textPrimary)
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
+                            title = t("tts_expressive_title", "Character voices & situational tones"),
+                            subtitle = t("tts_expressive_sub", "Distinct HD neural voices per character with natural emotional delivery"),
+                            checked = ttsPrefs.expressiveVoices,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(expressiveVoices = checked) } },
+                        )
+
+                        SettingsToggleRow(
+                            title = t("tts_phonetic_title", "Fluent Arabic name pronunciation"),
+                            subtitle = t("tts_phonetic_sub", "Pronounces English names like Barry, Rose & Daren naturally in Arabic speech while keeping English on screen"),
+                            checked = ttsPrefs.arabicPhoneticNames,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(arabicPhoneticNames = checked) } },
+                        )
+
+                        SettingsToggleRow(
+                            title = t("tts_choices_title", "Read choices aloud"),
+                            subtitle = t("tts_choices_sub", "Narrates available story choices after finishing the scene text"),
+                            checked = ttsPrefs.readChoicesAloud,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(readChoicesAloud = checked) } },
+                        )
+
+                        SettingsToggleRow(
+                            title = t("tts_auto_title", "Auto-read new scenes"),
+                            subtitle = t("tts_auto_sub", "Automatically begin narrating each scene after picking a choice"),
+                            checked = ttsPrefs.autoReadScenes,
+                            onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(autoReadScenes = checked) } },
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                if (voicePlayback.isPlaying) onStopVoices() else onPreviewVoices()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, p.gold),
+                        ) {
+                            Icon(
+                                imageVector = if (voicePlayback.isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = p.gold,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (voicePlayback.isPlaying) {
+                                    "${t("tts_stop_sample", "Stop Sample")} (${voicePlayback.localizedSpeaker(loc)})"
+                                } else {
+                                    t("tts_test_voices", "Test Narrator & Character Voices")
+                                },
+                                color = p.gold,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }

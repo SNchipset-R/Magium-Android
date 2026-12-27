@@ -4,6 +4,24 @@ All notable changes to **Magium (Android, Linux & Windows)** by **SNchipset** ar
 
 ---
 
+## [v2.3.0] — Full Arabic Narrator & Rich Audiobook Controls (Arabic & English)
+
+### Full Arabic Narrator & Character-Voice Engine
+- **Floating Voice Bubble in Arabic & English**: The floating arcane voice bubble right beside the dock now works seamlessly in **Arabic (`العربية`)** as well as English, showing localized Arabic speaker & mood badges (*الراوي · هادئ*, *"Rose" · هامس*, *"Daren" · عاجل*, etc.).
+- **Fluent Arabic Phonetic Pronunciation for English Names**: Automatically pronounces English character & lore names (*"Barry" → باري*, *"Rose" → روز*, *"Daren" → دارين*, *"Hadrik" → هادريك*, *"Eiden" → إيدين*, *"Arraka" → أراكا*, *"Magium" → ماجيوم*, etc.) smoothly in Arabic speech while keeping `"Name"` in English on screen — with zero robotic letter-spelling!
+- **Arabic Dialogue Attribution & 9 Situational Emotions**: Unwraps BiDi name quotes cleanly before parsing Arabic dialogue, recognizes Arabic speech verbs (*قال/قالت/صرخ/همس/ضحك/تنهد/...*), attributes 30+ characters, and adapts pitch, pace, and volume across 9 moods in Arabic.
+- **Direct Arabic Voice Picker (With Live 1-Tap Preview)**: Lists every detected Arabic voice on your phone alongside **Auto (Best Male HD)** so you can audition and lock in your exact favorite HD Neural Arabic narrator voice.
+
+### Rich Narrator Customization Options (Fully Localized in All 20 Languages)
+- **4 Narration Styles**: *Storyteller*, *Dramatic*, *Calm*, and *Lively*.
+- **Narrator Voice Depth / Pitch Slider** (`0.80× – 1.15×`) & **Narration Speed Slider** (`0.70× – 1.50×`).
+- **Pause Between Paragraphs**: *Short (150ms)*, *Natural (320ms)*, or *Audiobook (550ms)*.
+- **Read Choices Aloud**: Optional toggle that narrates available choices after the scene text finishes.
+- **Sleep Timer**: *Off*, *10 min*, *20 min*, or *30 min* automatic gentle stop.
+- **Interactive Arabic & English Multi-Character Demo**: Plays a dramatic 4-line Arabic or English showcase (*Narrator + Daren + Rose + Arraka*).
+
+---
+
 ## [v2.2.1] — Full-Edge Draggable Magnifier & HD Neural Male Narrator Upgrade
 - **Full Left-to-Right Edge Reach for Always-On Magnifier**: Decoupled the magnifying capture point (`sourceCenterX`) from the floating glass pill's display bounds (`magnifierCenterX`), letting you drag the aim pointer all the way to the very first word on the far left and very last word on the far right while the pill stays cleanly on-screen above your reading spot (flipping below automatically at the very top line).
 - **Male Narrator & Best HD Neural Voice Models (Most Human-Like)**:

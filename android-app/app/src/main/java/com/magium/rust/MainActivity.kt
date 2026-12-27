@@ -130,20 +130,24 @@ private fun MagiumAppRoot(
 
     val snap = uiState.snapshot
 
-    // Stop speech when leaving English, and handle scene changes (stop or auto-read)
+    // Stop speech when switching languages or changing scenes, and handle auto-read cleanly
     val currentLocale = snap?.settings?.locale
     val currentSceneId = snap?.scene?.id
+    val voiceSupportedLang = currentLocale == "en" || currentLocale == "ar"
     LaunchedEffect(currentLocale) {
-        if (currentLocale != null && currentLocale != "en") {
+        if (currentLocale != null && voicePlayback.isPlaying && voicePlayback.currentLang != currentLocale) {
+            viewModel.voiceStop()
+        } else if (currentLocale != null && !voiceSupportedLang) {
             viewModel.voiceStop()
         }
     }
-    LaunchedEffect(currentSceneId, uiState.sceneScrollToken) {
+    LaunchedEffect(currentSceneId, uiState.sceneScrollToken, uiState.isTranslating) {
         if (currentSceneId == null) return@LaunchedEffect
         if (voicePlayback.sceneId.isNotEmpty() && voicePlayback.sceneId != currentSceneId && voicePlayback.sceneId != "__voice_preview__") {
             viewModel.voiceStop()
         }
-        if (ttsPrefs.enabled && ttsPrefs.autoReadScenes && currentLocale == "en" && uiState.currentTab == MagiumTab.STORY && uiState.sceneScrollToken > 0L) {
+        val readyForAutoRead = currentLocale == "en" || (currentLocale == "ar" && !uiState.isTranslating && uiState.translatedScene?.id == currentSceneId)
+        if (ttsPrefs.enabled && ttsPrefs.autoReadScenes && readyForAutoRead && uiState.currentTab == MagiumTab.STORY && uiState.sceneScrollToken > 0L) {
             viewModel.startVoiceNarrationForCurrentScene()
         }
     }
@@ -394,6 +398,7 @@ private fun MagiumAppRoot(
                             onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                             onDownloadUpdate = { viewModel.downloadAndInstallUpdate(context) },
                             onPreviewVoices = { viewModel.previewCharacterVoices() },
+                            onPreviewArabicVoice = { viewModel.previewArabicVoice(it) },
                             onStopVoices = { viewModel.voiceStop() },
                             onVoicePrefsChanged = { viewModel.refreshNarratorVoice() },
                         )
@@ -403,13 +408,14 @@ private fun MagiumAppRoot(
                         )
                     }
 
-                    // Experimental Floating Character-Voice TTS Bubble right next to the Bubble Dock (English)
+                    // Experimental Floating Character-Voice TTS Bubble right next to the Bubble Dock (English & Arabic)
                     val showVoiceBubble = uiState.currentTab == MagiumTab.STORY &&
-                        snap.settings.locale == "en" &&
+                        (snap.settings.locale == "en" || snap.settings.locale == "ar") &&
                         ttsPrefs.enabled &&
                         !dockExpanded
                     ArcaneVoiceBubble(
                         playback = voicePlayback,
+                        locale = snap.settings.locale,
                         visible = showVoiceBubble,
                         hapticsEnabled = snap.settings.hapticsEnabled,
                         batterySaverMode = snap.settings.batterySaverMode,

@@ -585,6 +585,7 @@ private fun ArcaneSoundWaveIcon(
 @Composable
 fun ArcaneVoiceBubble(
     playback: VoicePlaybackState,
+    locale: String,
     visible: Boolean,
     hapticsEnabled: Boolean,
     batterySaverMode: Boolean,
@@ -639,17 +640,22 @@ fun ArcaneVoiceBubble(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Column(
-                            modifier = Modifier.widthIn(min = 64.dp, max = 112.dp),
+                            modifier = Modifier.widthIn(min = 64.dp, max = 116.dp),
                         ) {
                             Text(
-                                text = playback.currentSpeaker,
+                                text = playback.localizedSpeaker(locale),
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
                                 color = p.gold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val pausedTag = if (playback.isPaused) {
+                                if (locale == "ar") " · متوقف" else " · Paused"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "${playback.currentMood.label}${if (playback.isPaused) " · Paused" else ""}",
+                                text = "${playback.currentMood.localizedLabel(locale)}$pausedTag",
                                 fontSize = 9.5.sp,
                                 color = p.textSecondary,
                                 maxLines = 1,
