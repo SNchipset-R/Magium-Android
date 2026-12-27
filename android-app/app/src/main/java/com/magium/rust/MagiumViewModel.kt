@@ -1,6 +1,7 @@
 package com.magium.rust
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,11 @@ data class MagiumUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val sceneScrollToken: Long = 0L,
+    // In-App GitHub Updater state
+    val updateInfo: UpdateInfo? = null,
+    val isCheckingUpdate: Boolean = false,
+    val updateDownloadProgress: Float? = null,
+    val updateDismissed: Boolean = false,
 )
 
 class MagiumViewModel(application: Application) : AndroidViewModel(application) {
@@ -34,17 +40,24 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
 
     private val translator = MagiumTranslator(application.filesDir)
     private var sceneTranslateJob: Job? = null
+    private var prefetchJob: Job? = null
     private var bookTranslateJob: Job? = null
+
+    val appVersionName: String = runCatching {
+        application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "2.0.0"
+    }.getOrDefault("2.0.0")
 
     init {
         val dir = application.filesDir.absolutePath
         runBridge { MagiumBridge.nativeInit(dir) }
+        checkForUpdates(silent = true)
     }
 
     private fun maybeTranslateCurrentScene(snap: FullUiSnapshotDto) {
         val locale = snap.settings.locale
         if (!snap.settings.autoTranslateStory || !translator.needsTranslation(locale)) {
             sceneTranslateJob?.cancel()
+            prefetchJob?.cancel()
             _state.value = _state.value.copy(
                 translatedScene = null,
                 translatedBooks = emptyMap(),
@@ -54,6 +67,7 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         sceneTranslateJob?.cancel()
+        prefetchJob?.cancel()
         val sceneToTranslate = snap.scene
         sceneTranslateJob = viewModelScope.launch {
             _state.value = _state.value.copy(isTranslating = true)
@@ -64,6 +78,34 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
                     translatedScene = translated,
                     isTranslating = false,
                 )
+                // Predictive prefetch of reachable next scenes so next tap loads in 0ms!
+                // Skipped automatically in Battery Saver Mode to minimize radio wakeups.
+                if (!latest.snapshot.settings.batterySaverMode) {
+                    launchNextScenesPrefetch(sceneToTranslate, locale)
+                }
+            }
+        }
+    }
+
+    private fun launchNextScenesPrefetch(scene: SceneViewDto, locale: String) {
+        val targets = scene.choices
+            .map { it.target }
+            .filter { it.isNotBlank() && it != scene.id }
+            .distinct()
+            .take(3)
+        if (targets.isEmpty()) return
+
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            val allNextTexts = LinkedHashSet<String>()
+            for (targetId in targets) {
+                runCatching {
+                    val raw = MagiumBridge.nativeGetScenePrefetchTexts(targetId)
+                    val env = MagiumBridge.json.decodeFromString<JniEnvelope<List<String>>>(raw)
+                    env.data?.forEach { if (it.isNotBlank()) allNextTexts.add(it) }
+                }
+            }
+            if (allNextTexts.isNotEmpty()) {
+                translator.prefetchTexts(allNextTexts.toList(), locale)
             }
         }
     }
@@ -85,6 +127,55 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_state.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isCheckingUpdate = true)
+            val res = MagiumUpdater.checkLatestRelease(appVersionName)
+            res.onSuccess { info ->
+                _state.value = _state.value.copy(
+                    isCheckingUpdate = false,
+                    updateInfo = info,
+                    updateDismissed = if (!silent) false else _state.value.updateDismissed,
+                    statusMessage = if (!silent) {
+                        if (info.isNewer) "Update available: v${info.latestVersion}" else "You're on the latest version (v$appVersionName)"
+                    } else null,
+                )
+            }.onFailure { err ->
+                _state.value = _state.value.copy(
+                    isCheckingUpdate = false,
+                    errorMessage = if (!silent) "Update check failed: ${err.message}" else null,
+                )
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(context: Context) {
+        val info = _state.value.updateInfo ?: return
+        if (_state.value.updateDownloadProgress != null) return
+        viewModelScope.launch {
+            _state.value = _state.value.copy(updateDownloadProgress = 0.02f)
+            val res = MagiumUpdater.downloadAndInstallApk(context, info.apkUrl) { pct ->
+                _state.value = _state.value.copy(updateDownloadProgress = pct)
+            }
+            res.onSuccess {
+                _state.value = _state.value.copy(
+                    updateDownloadProgress = null,
+                    statusMessage = "Update downloaded — follow Android prompt to install",
+                )
+            }.onFailure { err ->
+                _state.value = _state.value.copy(
+                    updateDownloadProgress = null,
+                    errorMessage = "Download failed: ${err.message}",
+                )
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _state.value = _state.value.copy(updateDismissed = true)
     }
 
     private fun runBridge(

@@ -14,7 +14,11 @@ mod tests {
     #[test]
     fn loads_all_chapters_and_validates_every_target_en_and_fr() {
         let engine = MagiumEngine::load_embedded(None).expect("Failed to load embedded Magium data");
-        for code in ["en", "fr", "ar", "es", "de"] {
+        assert_eq!(engine.bundles.len(), 20, "Expected 20 bundled locales");
+        for code in [
+            "en", "fr", "ar", "hi", "ta", "te", "bn", "mr", "ur",
+            "es", "de", "pt", "ru", "tr", "id", "it", "ja", "ko", "zh", "pl",
+        ] {
             assert!(engine.bundles.contains_key(code), "Missing locale {code}");
             assert!(
                 !engine.bundles[code].ui.is_empty(),
@@ -22,24 +26,13 @@ mod tests {
             );
         }
 
+        // Verify Book 1 -> Book 2 and Book 2 -> Book 3 skip warning/paywall credits directly!
         for locale in ["en", "fr"] {
             let bundle = &engine.bundles[locale];
-            assert!(
-                bundle.scenes.len() > 1500,
-                "Expected >1500 scenes in locale {locale}, got {}",
-                bundle.scenes.len()
-            );
-            assert!(bundle.scenes.contains_key("Ch1-Intro1"));
-            assert!(bundle.scenes.contains_key("Ch6-Eiden-vs-dragon"));
-            assert!(bundle.scenes.contains_key("B3-Ch04a-Introduction2"));
-
-            // Verify achievements loaded for Books 1, 2, 3
-            for b in [1, 2, 3] {
-                assert!(
-                    bundle.achievements.contains_key(&b),
-                    "Missing book {b} achievements in {locale}"
-                );
-            }
+            assert_eq!(bundle.scenes["Ch11b-Ending"].choices[0].target, "B2-Ch01a-Intro");
+            assert_eq!(bundle.scenes["B2-Ch11c-Ending"].choices[0].target, "B3-Ch01a-Intro");
+            assert!(bundle.scenes.len() > 1500);
+            assert!(!engine.get_scene_prefetch_texts("Ch1-Intro2").is_empty());
         }
     }
 

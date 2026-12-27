@@ -1,18 +1,19 @@
 package com.magium.rust.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,20 +24,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -45,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.magium.rust.AchievementToastDto
@@ -101,7 +109,6 @@ fun ArcaneHeaderBar(
                     Spacer(Modifier.width(6.dp))
                 }
 
-                // Editorial Serif Title ("Magium") with Book & Chapter cleanly underneath (no icon/logo)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
@@ -135,7 +142,7 @@ fun ArcaneHeaderBar(
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Undo,
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
                                 contentDescription = "Undo choice",
                                 tint = p.textSecondary,
                                 modifier = Modifier.size(18.dp),
@@ -181,7 +188,6 @@ fun ArcaneHeaderBar(
                     Spacer(Modifier.width(8.dp))
                 }
 
-                // Quick Stat Device Pill
                 val hasPoints = availablePoints > 0
                 Surface(
                     onClick = onOpenStats,
@@ -212,7 +218,6 @@ fun ArcaneHeaderBar(
                 }
             }
 
-            // Subtle hairline reading progress bar along bottom edge of header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,9 +238,127 @@ fun ArcaneHeaderBar(
 }
 
 /**
- * Collapsible floating bottom dock hidden inside a single tactile bubble.
- * Tapping the bubble expands the full 5-tab navigation dock; tapping any tab
- * or the close pill collapses it back into the compact floating orb.
+ * Custom drawn Arcane Vector Icons for the collapsible Bubble Dock — unique, crisp,
+ * geometric fantasy emblems (Grimoire, Faceted Crystal, Wax-Seal Scroll, Chalice, Astrolabe).
+ */
+@Composable
+private fun ArcaneGlyphIcon(
+    tab: MagiumTab,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(21.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = w * 0.085f
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        when (tab) {
+            MagiumTab.STORY -> {
+                // Open Grimoire with center spine & bookmark ribbon
+                val leftPage = Path().apply {
+                    moveTo(w * 0.50f, h * 0.24f)
+                    quadraticTo(w * 0.30f, h * 0.16f, w * 0.12f, h * 0.24f)
+                    lineTo(w * 0.12f, h * 0.78f)
+                    quadraticTo(w * 0.30f, h * 0.72f, w * 0.50f, h * 0.80f)
+                }
+                val rightPage = Path().apply {
+                    moveTo(w * 0.50f, h * 0.24f)
+                    quadraticTo(w * 0.70f, h * 0.16f, w * 0.88f, h * 0.24f)
+                    lineTo(w * 0.88f, h * 0.78f)
+                    quadraticTo(w * 0.70f, h * 0.72f, w * 0.50f, h * 0.80f)
+                }
+                drawPath(leftPage, tint, style = stroke)
+                drawPath(rightPage, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.24f), Offset(w * 0.50f, h * 0.80f), sw)
+            }
+            MagiumTab.STATS -> {
+                // Faceted Arcane Stat Crystal
+                val crystal = Path().apply {
+                    moveTo(w * 0.50f, h * 0.08f)
+                    lineTo(w * 0.84f, h * 0.38f)
+                    lineTo(w * 0.50f, h * 0.92f)
+                    lineTo(w * 0.16f, h * 0.38f)
+                    close()
+                }
+                drawPath(crystal, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.16f, h * 0.38f), Offset(w * 0.84f, h * 0.38f), sw * 0.8f)
+                drawLine(tint, Offset(w * 0.50f, h * 0.08f), Offset(w * 0.50f, h * 0.92f), sw * 0.7f)
+            }
+            MagiumTab.SAVES -> {
+                // Wax-Sealed Ribbon Bookmark
+                val ribbon = Path().apply {
+                    moveTo(w * 0.24f, h * 0.14f)
+                    lineTo(w * 0.76f, h * 0.14f)
+                    lineTo(w * 0.76f, h * 0.88f)
+                    lineTo(w * 0.50f, h * 0.68f)
+                    lineTo(w * 0.24f, h * 0.88f)
+                    close()
+                }
+                drawPath(ribbon, tint, style = stroke)
+                drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.50f, h * 0.40f))
+            }
+            MagiumTab.ACHIEVEMENTS -> {
+                // Crowned Trophy Chalice
+                val cup = Path().apply {
+                    moveTo(w * 0.24f, h * 0.16f)
+                    lineTo(w * 0.76f, h * 0.16f)
+                    lineTo(w * 0.68f, h * 0.50f)
+                    quadraticTo(w * 0.50f, h * 0.64f, w * 0.32f, h * 0.50f)
+                    close()
+                }
+                drawPath(cup, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.57f), Offset(w * 0.50f, h * 0.82f), sw)
+                drawLine(tint, Offset(w * 0.30f, h * 0.84f), Offset(w * 0.70f, h * 0.84f), sw)
+                drawArc(tint, startAngle = 90f, sweepAngle = 180f, useCenter = false, topLeft = Offset(w * 0.10f, h * 0.20f), size = Size(w * 0.22f, h * 0.24f), style = stroke)
+                drawArc(tint, startAngle = -90f, sweepAngle = 180f, useCenter = false, topLeft = Offset(w * 0.68f, h * 0.20f), size = Size(w * 0.22f, h * 0.24f), style = stroke)
+            }
+            else -> {
+                // Four-Point Arcane Compass Rose
+                val rose = Path().apply {
+                    moveTo(w * 0.50f, h * 0.08f)
+                    lineTo(w * 0.62f, h * 0.38f)
+                    lineTo(w * 0.92f, h * 0.50f)
+                    lineTo(w * 0.62f, h * 0.62f)
+                    lineTo(w * 0.50f, h * 0.92f)
+                    lineTo(w * 0.38f, h * 0.62f)
+                    lineTo(w * 0.08f, h * 0.50f)
+                    lineTo(w * 0.38f, h * 0.38f)
+                    close()
+                }
+                drawPath(rose, tint, style = stroke)
+                drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.50f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArcaneOrbEmblem(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(24.dp)) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension * 0.40f
+        val sw = size.minDimension * 0.08f
+        drawCircle(tint, radius = r, center = c, style = Stroke(width = sw))
+        val star = Path().apply {
+            moveTo(c.x, c.y - r * 0.78f)
+            lineTo(c.x + r * 0.24f, c.y - r * 0.24f)
+            lineTo(c.x + r * 0.78f, c.y)
+            lineTo(c.x + r * 0.24f, c.y + r * 0.24f)
+            lineTo(c.x, c.y + r * 0.78f)
+            lineTo(c.x - r * 0.24f, c.y + r * 0.24f)
+            lineTo(c.x - r * 0.78f, c.y)
+            lineTo(c.x - r * 0.24f, c.y - r * 0.24f)
+            close()
+        }
+        drawPath(star, tint)
+    }
+}
+
+/**
+ * Fluid spring-animated Collapsible Bubble Dock with custom Arcane Vector Icons.
+ * Expands horizontally right out of the floating astrolabe orb with smooth spring bounce
+ * and orb rotation (simplified cleanly in Battery Saver Mode).
  */
 @Composable
 fun ArcaneBubbleDock(
@@ -243,6 +366,7 @@ fun ArcaneBubbleDock(
     availablePoints: Long,
     ui: Map<String, String>,
     hapticsEnabled: Boolean,
+    batterySaverMode: Boolean,
     expanded: Boolean,
     onToggleExpanded: (Boolean) -> Unit,
     onSelect: (MagiumTab) -> Unit,
@@ -252,97 +376,85 @@ fun ArcaneBubbleDock(
     val haptic = LocalHapticFeedback.current
 
     val items = listOf(
-        Triple(MagiumTab.STORY, ui["navStory"] ?: "Story", Icons.AutoMirrored.Rounded.MenuBook),
-        Triple(MagiumTab.STATS, ui["navStats"] ?: "Stats", Icons.Rounded.Diamond),
-        Triple(MagiumTab.SAVES, ui["navSaves"] ?: "Saves", Icons.Rounded.Bookmarks),
-        Triple(MagiumTab.ACHIEVEMENTS, ui["navTrophies"] ?: "Trophies", Icons.Rounded.EmojiEvents),
-        Triple(MagiumTab.MENU, ui["navMenu"] ?: "Menu", Icons.Rounded.GridView),
+        MagiumTab.STORY to (ui["navStory"] ?: "Story"),
+        MagiumTab.STATS to (ui["navStats"] ?: "Stats"),
+        MagiumTab.SAVES to (ui["navSaves"] ?: "Saves"),
+        MagiumTab.ACHIEVEMENTS to (ui["navTrophies"] ?: "Trophies"),
+        MagiumTab.MENU to (ui["navMenu"] ?: "Menu"),
+    )
+
+    val orbRotation by animateFloatAsState(
+        targetValue = if (expanded) 135f else 0f,
+        animationSpec = if (batterySaverMode) tween(0) else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "OrbSpin",
+    )
+    val dockElevation by animateDpAsState(
+        targetValue = if (expanded) 16.dp else 10.dp,
+        animationSpec = if (batterySaverMode) tween(0) else tween(220),
+        label = "DockElev",
+    )
+    val orbScale by animateFloatAsState(
+        targetValue = if (expanded) 0.92f else 1.0f,
+        animationSpec = if (batterySaverMode) tween(0) else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "OrbScale",
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        contentAlignment = if (expanded) Alignment.Center else Alignment.BottomEnd,
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        contentAlignment = Alignment.BottomEnd,
     ) {
-        AnimatedContent(
-            targetState = expanded,
-            transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(
-                    initialScale = 0.86f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                )) togetherWith (fadeOut(tween(130)) + scaleOut(targetScale = 0.88f))
-            },
-            label = "BubbleDockTransition",
-        ) { isOpen ->
-            if (!isOpen) {
-                // Collapsed single floating bubble
-                Surface(
-                    onClick = {
-                        if (hapticsEnabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        onToggleExpanded(true)
-                    },
-                    shape = CircleShape,
-                    color = p.surfaceElevated.copy(alpha = 0.96f),
-                    border = BorderStroke(1.5.dp, p.gold.copy(alpha = 0.8f)),
-                    shadowElevation = 12.dp,
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        val currentIcon = items.firstOrNull { (tab, _, _) ->
-                            currentTab == tab ||
-                                (tab == MagiumTab.MENU && (currentTab == MagiumTab.SETTINGS || currentTab == MagiumTab.ABOUT))
-                        }?.third ?: Icons.Rounded.GridView
-
-                        Icon(
-                            imageVector = currentIcon,
-                            contentDescription = "Open navigation",
-                            tint = p.gold,
-                            modifier = Modifier.size(24.dp),
-                        )
-
-                        if (availablePoints > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(p.gold)
-                                    .border(1.5.dp, p.surfaceElevated, CircleShape),
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Expanded full navigation dock with compact close bubble
-                Surface(
-                    modifier = Modifier
-                        .widthIn(max = 580.dp)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    color = p.surfaceElevated.copy(alpha = 0.97f),
-                    border = BorderStroke(1.2.dp, p.borderAccent),
-                    shadowElevation = 16.dp,
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = p.surfaceElevated.copy(alpha = 0.97f),
+            border = BorderStroke(if (expanded) 1.3.dp else 1.5.dp, if (expanded) p.borderAccent else p.gold.copy(alpha = 0.85f)),
+            shadowElevation = dockElevation,
+            modifier = Modifier.widthIn(max = 580.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = if (batterySaverMode) fadeIn(tween(0)) else expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    ) + fadeIn(tween(180)),
+                    exit = if (batterySaverMode) fadeOut(tween(0)) else shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    ) + fadeOut(tween(130)),
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .weight(1f, fill = false)
+                            .padding(end = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items.forEach { (tab, label, icon) ->
+                        items.forEach { (tab, label) ->
                             val selected = currentTab == tab ||
                                 (tab == MagiumTab.MENU && (currentTab == MagiumTab.SETTINGS || currentTab == MagiumTab.ABOUT))
 
                             Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .widthIn(min = 56.dp)
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(if (selected) p.goldSoft else Color.Transparent)
                                     .clickable {
                                         if (hapticsEnabled) {
@@ -351,22 +463,20 @@ fun ArcaneBubbleDock(
                                         onSelect(tab)
                                         onToggleExpanded(false)
                                     }
-                                    .padding(vertical = 7.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
+                                    ArcaneGlyphIcon(
+                                        tab = tab,
                                         tint = if (selected) p.gold else p.textSecondary,
-                                        modifier = Modifier.size(20.dp),
                                     )
                                     if (tab == MagiumTab.STATS && availablePoints > 0) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .offset(x = 6.dp, y = (-3).dp)
-                                                .size(8.dp)
+                                                .offset(x = 5.dp, y = (-2).dp)
+                                                .size(7.dp)
                                                 .clip(CircleShape)
                                                 .background(p.gold),
                                         )
@@ -375,7 +485,7 @@ fun ArcaneBubbleDock(
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = label,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) p.gold else p.textSecondary,
                                     maxLines = 1,
@@ -383,23 +493,48 @@ fun ArcaneBubbleDock(
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Collapse back into bubble button
-                        Surface(
-                            onClick = { onToggleExpanded(false) },
-                            shape = CircleShape,
-                            color = p.surface,
-                            border = BorderStroke(1.dp, p.border),
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .size(38.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Hide dock",
-                                    tint = p.textSecondary,
-                                    modifier = Modifier.size(18.dp),
+                // Morphing Astrolabe Toggle Orb
+                Surface(
+                    onClick = {
+                        if (hapticsEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onToggleExpanded(!expanded)
+                    },
+                    shape = CircleShape,
+                    color = if (expanded) p.surface else p.goldSoft,
+                    border = BorderStroke(1.2.dp, if (expanded) p.border else p.gold),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .scale(orbScale),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (expanded) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close navigation",
+                                tint = p.gold,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .rotate(orbRotation - 135f),
+                            )
+                        } else {
+                            ArcaneOrbEmblem(
+                                tint = p.gold,
+                                modifier = Modifier.rotate(orbRotation),
+                            )
+                            if (availablePoints > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(7.dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(p.gold)
+                                        .border(1.5.dp, p.surfaceElevated, CircleShape),
                                 )
                             }
                         }
@@ -495,21 +630,16 @@ fun IlluminatedParagraph(
     dropCapEnabled: Boolean,
 ) {
     val p = LocalMagiumPalette.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val fontFamily = resolveFontFamily(fontFamilyId)
     val baseSize = (17.5f * fontScale).sp
     val lineHeight = (29.0f * fontScale * lineHeightScale).sp
     val alignment = if (justifyText) TextAlign.Justify else TextAlign.Start
 
     val firstChar = text.firstOrNull()
-    val useDropCap = dropCapEnabled &&
-        !isRtl &&
-        isOpeningParagraph &&
-        firstChar != null &&
-        firstChar.isLetter() &&
-        text.length > 40
+    val isAsciiLetter = firstChar != null && firstChar in 'A'..'Z'
+    val useDropCap = dropCapEnabled && isOpeningParagraph && isAsciiLetter && text.length > 40
 
-    if (useDropCap) {
+    if (useDropCap && firstChar != null) {
         val annotated = buildAnnotatedString {
             withStyle(
                 SpanStyle(
@@ -584,14 +714,11 @@ fun ArcaneDivider() {
     }
 }
 
-/**
- * Refined editorial choice card — uses a glowing accent pillar + subtle diamond
- * ornament & soft layered gradient instead of Roman numerals (I, II, III).
- */
 @Composable
 fun ArcaneChoiceCard(
     choice: ChoiceViewDto,
     fontScale: Float,
+    choiceStyle: String,
     hapticsEnabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -614,6 +741,12 @@ fun ArcaneChoiceCard(
         else -> null
     }
 
+    val shape = when (choiceStyle) {
+        "minimal" -> RoundedCornerShape(12.dp)
+        "card" -> RoundedCornerShape(20.dp)
+        else -> RoundedCornerShape(16.dp)
+    }
+
     Surface(
         onClick = {
             if (hapticsEnabled) {
@@ -622,24 +755,32 @@ fun ArcaneChoiceCard(
             onClick()
         },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isSpecial) p.surfaceElevated else p.surface,
+        shape = shape,
+        color = when {
+            choiceStyle == "minimal" -> Color.Transparent
+            isSpecial -> p.surfaceElevated
+            else -> p.surface
+        },
         border = BorderStroke(
             width = if (isSpecial) 1.3.dp else 1.dp,
             color = if (isSpecial) accent.copy(alpha = 0.6f) else p.border,
         ),
-        shadowElevation = if (isSpecial) 4.dp else 2.dp,
+        shadowElevation = if (choiceStyle == "minimal") 0.dp else if (isSpecial) 4.dp else 2.dp,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = if (isSpecial) 0.14f else 0.08f),
-                            Color.Transparent,
-                        ),
-                    ),
+                    if (choiceStyle == "minimal") {
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                accent.copy(alpha = if (isSpecial) 0.14f else 0.08f),
+                                Color.Transparent,
+                            ),
+                        )
+                    },
                 ),
         ) {
             Row(
@@ -648,21 +789,22 @@ fun ArcaneChoiceCard(
                     .height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Sleek vertical illuminated accent pillar on the leading edge
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .fillMaxHeight()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = 0.45f),
-                                    accent,
-                                    accent.copy(alpha = 0.45f),
+                if (choiceStyle == "pillar") {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        accent.copy(alpha = 0.45f),
+                                        accent,
+                                        accent.copy(alpha = 0.45f),
+                                    ),
                                 ),
                             ),
-                        ),
-                )
+                    )
+                }
 
                 Row(
                     modifier = Modifier
@@ -687,7 +829,6 @@ fun ArcaneChoiceCard(
                             )
                         }
                     } else {
-                        // Delicate rotated diamond rune instead of I / II / III
                         Box(
                             modifier = Modifier
                                 .size(7.dp)

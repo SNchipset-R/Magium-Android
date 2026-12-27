@@ -39,6 +39,7 @@ object MagiumBridge {
     external fun nativeUndoChoice(): String
     external fun nativeImportSmart(slot: Int, raw: String): String
     external fun nativeJumpToBook(book: Int, roseSaved: Int): String
+    external fun nativeGetScenePrefetchTexts(sceneId: String): String
 }
 
 @Serializable
@@ -178,6 +179,16 @@ data class UserSettingsDto(
     @SerialName("haptics_enabled") val hapticsEnabled: Boolean = true,
     @SerialName("keep_screen_on") val keepScreenOn: Boolean = false,
     @SerialName("auto_translate_story") val autoTranslateStory: Boolean = true,
+    @SerialName("eye_filter_enabled") val eyeFilterEnabled: Boolean = false,
+    @SerialName("eye_filter_strength") val eyeFilterStrength: Float = 0.25f,
+    @SerialName("eye_filter_preset") val eyeFilterPreset: String = "amber",
+    @SerialName("magnifier_enabled") val magnifierEnabled: Boolean = true,
+    @SerialName("magnifier_zoom") val magnifierZoom: Float = 1.8f,
+    @SerialName("magnifier_size") val magnifierSize: String = "medium",
+    @SerialName("magnifier_delay_ms") val magnifierDelayMs: Int = 450,
+    @SerialName("battery_saver_mode") val batterySaverMode: Boolean = false,
+    @SerialName("paragraph_spacing") val paragraphSpacing: Float = 1.0f,
+    @SerialName("choice_style") val choiceStyle: String = "pillar",
 )
 
 @Serializable

@@ -1,6 +1,9 @@
 package com.magium.rust
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -14,20 +17,122 @@ import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Lightweight on-device cached translator for languages without native chapter files (ar, es, de).
- * Every translated paragraph/choice is persisted permanently in filesDir/translations_cache_<lang>.json
- * so revisited scenes work 100% offline. Falls back cleanly to original text when offline.
+ * High-speed, name-preserving, gender-aware translator with permanent disk caching
+ * and predictive background prefetching.
+ *
+ * - Native game files (en, fr) bypass translation completely (0ms offline).
+ * - Protects character & lore proper nouns (e.g. "Rose", "Flower", "Barry", "Daren", "Kate")
+ *   using gender-matched stand-in tokens so verbs and pronouns conjugate accurately across
+ *   all 18 translated languages, then restores each name wrapped cleanly in "" (e.g. "Rose").
  */
 class MagiumTranslator(private val filesDir: File) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val caches = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
 
-    fun needsTranslation(locale: String): Boolean = locale in setOf("ar", "es", "de")
+    private data class NameToken(
+        val original: String,
+        val standIn: String,
+        val code: String,
+    )
+
+    // Longest multi-word names first so "Cutthroat Dave" matches before "Dave"
+    private val protectedNames = listOf(
+        // Multi-word names
+        NameToken("Cutthroat Dave", "Victor901", "901"),
+        NameToken("Billy Bob", "Thomas902", "902"),
+        NameToken("Golden Fox", "Amina903", "903"),
+        // Female characters (unambiguous feminine stand-ins -> correct feminine verbs/pronouns!)
+        NameToken("Rose", "Sarah910", "910"),
+        NameToken("Flower", "Clara911", "911"),
+        NameToken("Kate", "Nadia912", "912"),
+        NameToken("Leila", "Hannah913", "913"),
+        NameToken("Melindra", "Julia914", "914"),
+        NameToken("Illuna", "Elena915", "915"),
+        NameToken("Arraka", "Sofia916", "916"),
+        NameToken("Diane", "Lina917", "917"),
+        NameToken("Meridith", "Maya918", "918"),
+        NameToken("Eleya", "Salma919", "919"),
+        NameToken("Ella", "Hana920", "920"),
+        // Male characters (unambiguous masculine stand-ins -> correct masculine verbs/pronouns!)
+        NameToken("Barry", "David930", "930"),
+        NameToken("Daren", "Daniel931", "931"),
+        NameToken("Hadrik", "Marcus932", "932"),
+        NameToken("Eiden", "Lucas933", "933"),
+        NameToken("Tyrath", "Samuel934", "934"),
+        NameToken("Selkram", "Arthur935", "935"),
+        NameToken("Ulruk", "Simon936", "936"),
+        NameToken("Memphir", "Adam937", "937"),
+        NameToken("Azarius", "Robert938", "938"),
+        NameToken("Talmak", "James939", "939"),
+        NameToken("Fyron", "Kevin940", "940"),
+        NameToken("Golmyck", "Paul941", "941"),
+        NameToken("Kelrim", "Carl942", "942"),
+        NameToken("Gontrok", "Mark943", "943"),
+        NameToken("Velgos", "Eric944", "944"),
+        NameToken("Wilhelm", "Alex945", "945"),
+        NameToken("Nolderan", "Luke946", "946"),
+        NameToken("Albert", "John947", "947"),
+        NameToken("Bruce", "Peter948", "948"),
+        NameToken("Leo", "Omar949", "949"),
+        NameToken("Henry", "Tariq950", "950"),
+        NameToken("Zack", "Ryan951", "951"),
+        // Key world lore & proper places
+        NameToken("Magium", "Mag960", "960"),
+        NameToken("Varathia", "Var961", "961"),
+        NameToken("Lessathi", "Les962", "962"),
+        NameToken("lessathi", "Les962", "962"),
+        NameToken("Stillwater", "Stl963", "963"),
+        NameToken("stillwater", "Stl963", "963"),
+        NameToken("Thilias", "Thi964", "964"),
+        NameToken("Ollendor", "Oll965", "965"),
+        NameToken("Galamir", "Gal966", "966"),
+        NameToken("Banshee", "Ban967", "967"),
+        NameToken("Heksol", "Hek968", "968"),
+    )
+
+    private val protectRegexes: List<Pair<Regex, String>> = protectedNames.map { tok ->
+        Regex("\\b${Regex.escape(tok.original)}\\b") to tok.standIn
+    }
+
+    private val restoreRegexes: List<Pair<Regex, String>> = protectedNames
+        .distinctBy { it.code }
+        .map { tok ->
+            // Matches translated stand-in word (any script) + optional space/hyphen + unique 3-digit code
+            Regex("[^\\s\"'.,!?:;()\\[\\]،؛。、「」『』]*?[\\s\\-_]?${tok.code}") to "\"${tok.original}\""
+        }
+
+    fun needsTranslation(locale: String): Boolean = locale != "en" && locale != "fr"
+
+    private fun apiLangCode(locale: String): String = when (locale) {
+        "zh" -> "zh-CN"
+        else -> locale
+    }
+
+    private fun protectNames(text: String): String {
+        var s = text
+        for ((regex, standIn) in protectRegexes) {
+            if (s.contains(regex)) {
+                s = regex.replace(s, standIn)
+            }
+        }
+        return s
+    }
+
+    private fun restoreNames(translated: String): String {
+        var s = translated
+        for ((regex, quotedOriginal) in restoreRegexes) {
+            if (s.contains(quotedOriginal.trim('"')) || regex.containsMatchIn(s)) {
+                s = regex.replace(s, quotedOriginal)
+            }
+        }
+        return s
+    }
 
     private fun cacheFor(lang: String): ConcurrentHashMap<String, String> {
         return caches.getOrPut(lang) {
             val map = ConcurrentHashMap<String, String>()
-            val file = File(filesDir, "translations_cache_$lang.json")
+            // Bump cache version to v2 so old un-protected translations refresh cleanly
+            val file = File(filesDir, "translations_v2_$lang.json")
             if (file.exists()) {
                 runCatching {
                     val decoded = json.decodeFromString<Map<String, String>>(file.readText())
@@ -40,8 +145,8 @@ class MagiumTranslator(private val filesDir: File) {
 
     private fun persistCache(lang: String, map: Map<String, String>) {
         runCatching {
-            val file = File(filesDir, "translations_cache_$lang.json")
-            val tmp = File(filesDir, "translations_cache_$lang.json.tmp")
+            val file = File(filesDir, "translations_v2_$lang.json")
+            val tmp = File(filesDir, "translations_v2_$lang.json.tmp")
             tmp.writeText(json.encodeToString(map))
             tmp.renameTo(file)
         }
@@ -65,6 +170,11 @@ class MagiumTranslator(private val filesDir: File) {
                 },
             )
         }
+
+    suspend fun prefetchTexts(texts: List<String>, lang: String) {
+        if (!needsTranslation(lang) || texts.isEmpty()) return
+        translateBatch(texts, lang)
+    }
 
     suspend fun translateBookAchievements(
         book: BookAchievementsDto,
@@ -104,66 +214,75 @@ class MagiumTranslator(private val filesDir: File) {
                 val cached = cache[text]
                 if (cached != null) {
                     result[text] = cached
-                } else {
+                } else if (text.isNotBlank()) {
                     missing.add(text)
                 }
             }
 
             if (missing.isEmpty()) return@withContext result
 
-            var dirty = false
-            // Group into ~2800-char batches separated by a numeric sentinel token unlikely to be mangled
+            // Pack into fast ~3600-char batches and execute all batches IN PARALLEL!
             val chunks = ArrayList<List<String>>()
             var currentChunk = ArrayList<String>()
             var currentLen = 0
             for (s in missing) {
-                if (currentChunk.isNotEmpty() && currentLen + s.length > 2600) {
+                if (currentChunk.isNotEmpty() && currentLen + s.length > 3600) {
                     chunks.add(currentChunk)
                     currentChunk = ArrayList()
                     currentLen = 0
                 }
                 currentChunk.add(s)
-                currentLen += s.length + 16
+                currentLen += s.length + 14
             }
             if (currentChunk.isNotEmpty()) chunks.add(currentChunk)
 
+            val apiLang = apiLangCode(lang)
             val sep = "\n§§§999§§§\n"
-            for (chunk in chunks) {
-                if (chunk.size == 1) {
-                    val single = fetchTranslation(chunk[0], lang)
-                    if (single != null) {
-                        cache[chunk[0]] = single
-                        result[chunk[0]] = single
-                        dirty = true
-                    }
-                    continue
-                }
 
-                val joined = chunk.joinToString(sep)
-                val translatedJoined = fetchTranslation(joined, lang)
-                val splitParts = translatedJoined
-                    ?.split(Regex("\\s*§§§\\s*999\\s*§§§\\s*"))
-                    ?.map { it.trim() }
+            val chunkResults = coroutineScope {
+                chunks.map { chunk ->
+                    async(Dispatchers.IO) {
+                        val pairs = ArrayList<Pair<String, String>>(chunk.size)
+                        if (chunk.size == 1) {
+                            val protected = protectNames(chunk[0])
+                            val single = fetchTranslation(protected, apiLang)?.let { restoreNames(it) }
+                            if (single != null) pairs.add(chunk[0] to single)
+                        } else {
+                            val protectedItems = chunk.map { protectNames(it) }
+                            val joined = protectedItems.joinToString(sep)
+                            val translatedJoined = fetchTranslation(joined, apiLang)
+                            val splitParts = translatedJoined
+                                ?.split(Regex("\\s*§§§\\s*999\\s*§§§\\s*"))
+                                ?.map { restoreNames(it.trim()) }
 
-                if (splitParts != null && splitParts.size == chunk.size) {
-                    for (i in chunk.indices) {
-                        val tr = splitParts[i]
-                        if (tr.isNotEmpty()) {
-                            cache[chunk[i]] = tr
-                            result[chunk[i]] = tr
-                            dirty = true
+                            if (splitParts != null && splitParts.size == chunk.size) {
+                                for (i in chunk.indices) {
+                                    if (splitParts[i].isNotEmpty()) {
+                                        pairs.add(chunk[i] to splitParts[i])
+                                    }
+                                }
+                            } else {
+                                // Parallel per-item fallback if delimiter count mismatched
+                                val itemPairs = chunk.mapIndexed { idx, orig ->
+                                    async(Dispatchers.IO) {
+                                        fetchTranslation(protectedItems[idx], apiLang)
+                                            ?.let { orig to restoreNames(it) }
+                                    }
+                                }.awaitAll().filterNotNull()
+                                pairs.addAll(itemPairs)
+                            }
                         }
+                        pairs
                     }
-                } else {
-                    // Safe per-item fallback if separator count differed
-                    for (item in chunk) {
-                        val tr = fetchTranslation(item, lang)
-                        if (tr != null) {
-                            cache[item] = tr
-                            result[item] = tr
-                            dirty = true
-                        }
-                    }
+                }.awaitAll()
+            }
+
+            var dirty = false
+            for (batch in chunkResults) {
+                for ((orig, tr) in batch) {
+                    cache[orig] = tr
+                    result[orig] = tr
+                    dirty = true
                 }
             }
 
@@ -178,10 +297,11 @@ class MagiumTranslator(private val filesDir: File) {
             val url = URL("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=$targetLang&dt=t")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 6000
-                readTimeout = 8000
+                connectTimeout = 5000
+                readTimeout = 7000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                setRequestProperty("Connection", "keep-alive")
                 setRequestProperty("User-Agent", "Mozilla/5.0")
             }
             val body = "q=" + URLEncoder.encode(text, "UTF-8")

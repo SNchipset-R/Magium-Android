@@ -1,5 +1,7 @@
 package com.magium.rust.ui.screens
 
+import android.os.Build
+import android.widget.Magnifier
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -9,6 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,13 +23,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,8 +52,11 @@ import com.magium.rust.ui.components.ArcaneDivider
 import com.magium.rust.ui.components.CheckpointCallout
 import com.magium.rust.ui.components.IlluminatedParagraph
 import com.magium.rust.ui.components.StatCheckCallout
+import com.magium.rust.ui.theme.AllMagiumFonts
 import com.magium.rust.ui.theme.AllMagiumPalettes
 import com.magium.rust.ui.theme.LocalMagiumPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,11 +79,56 @@ fun StoryScreen(
     onChoose: (Int) -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
     val maxWidthDp = when (settings.readingWidth) {
         "compact" -> 540.dp
         "wide" -> 880.dp
         else -> 700.dp
     }
+
+    // Hardware-accelerated pill Magnifier (Android 9+ / API 28+)
+    val magnifier = remember(
+        view,
+        settings.magnifierEnabled,
+        settings.magnifierZoom,
+        settings.magnifierSize,
+    ) {
+        if (!settings.magnifierEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            null
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val (wDp, hDp) = when (settings.magnifierSize) {
+                "compact" -> 180.dp to 64.dp
+                "large" -> 280.dp to 96.dp
+                else -> 230.dp to 80.dp
+            }
+            val wPx = with(density) { wDp.roundToPx() }
+            val hPx = with(density) { hDp.roundToPx() }
+            Magnifier.Builder(view)
+                .setSize(wPx, hPx)
+                .setInitialZoom(settings.magnifierZoom.coerceIn(1.25f, 3.0f))
+                .setCornerRadius(hPx / 2f) // True pill shape!
+                .setElevation(with(density) { 12.dp.toPx() })
+                .setDefaultSourceToMagnifierOffset(0, with(density) { (-78).dp.roundToPx() })
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Magnifier(view)
+        }
+    }
+
+    DisposableEffect(magnifier) {
+        onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { magnifier?.dismiss() }
+            }
+        }
+    }
+
+    var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
 
     if (showQuickReaderSheet) {
         ModalBottomSheet(
@@ -110,10 +171,16 @@ fun StoryScreen(
         }
     }
 
+    val paragraphGap = (14f * settings.paragraphSpacing).dp
+
     AnimatedContent(
         targetState = scene to scrollToken,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(140))
+            if (settings.batterySaverMode) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(120))
+            }
         },
         label = "SceneTransition",
     ) { (currentScene, token) ->
@@ -123,7 +190,65 @@ fun StoryScreen(
         }
 
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    containerRootOffset = coords.positionInRoot()
+                }
+                .pointerInput(
+                    magnifier,
+                    settings.magnifierEnabled,
+                    settings.magnifierDelayMs,
+                    settings.hapticsEnabled,
+                ) {
+                    if (magnifier == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@pointerInput
+                    val moveSlopPx = 22f
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var currentPos = down.position
+                        var active = false
+                        var movedTooMuch = false
+
+                        val holdJob = scope.launch {
+                            delay(settings.magnifierDelayMs.toLong().coerceIn(250L, 1200L))
+                            if (!movedTooMuch) {
+                                active = true
+                                if (settings.hapticsEnabled) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                magnifier.show(
+                                    containerRootOffset.x + currentPos.x,
+                                    containerRootOffset.y + currentPos.y,
+                                )
+                            }
+                        }
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null || !change.pressed) break
+                                currentPos = change.position
+                                if (!active) {
+                                    if ((currentPos - down.position).getDistance() > moveSlopPx) {
+                                        movedTooMuch = true
+                                        holdJob.cancel()
+                                    }
+                                } else {
+                                    magnifier.show(
+                                        containerRootOffset.x + currentPos.x,
+                                        containerRootOffset.y + currentPos.y,
+                                    )
+                                }
+                            }
+                        } finally {
+                            holdJob.cancel()
+                            if (active) {
+                                magnifier.dismiss()
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.TopCenter,
         ) {
             LazyColumn(
@@ -137,7 +262,7 @@ fun StoryScreen(
                     top = 16.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 28.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(paragraphGap),
             ) {
                 item(key = "translating_pill") {
                     AnimatedVisibility(visible = isTranslating) {
@@ -157,7 +282,7 @@ fun StoryScreen(
                                     color = p.gold,
                                 )
                                 Text(
-                                    text = "Translating scene…",
+                                    text = "Translating…",
                                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                                     color = p.gold,
                                 )
@@ -208,6 +333,7 @@ fun StoryScreen(
                         ArcaneChoiceCard(
                             choice = choice,
                             fontScale = settings.fontScale,
+                            choiceStyle = settings.choiceStyle,
                             hapticsEnabled = settings.hapticsEnabled,
                             onClick = { onChoose(choice.index) },
                         )
@@ -225,21 +351,70 @@ private fun QuickReaderSheetContent(
     onUpdateSettings: (UserSettingsDto) -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    var fontDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
+    var lineDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
+    var eyeDraft by remember(settings.eyeFilterStrength) { mutableFloatStateOf(settings.eyeFilterStrength) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Reader Appearance",
-            style = MaterialTheme.typography.titleLarge,
-            color = p.gold,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Quick Reader",
+                style = MaterialTheme.typography.titleLarge,
+                color = p.gold,
+            )
+            // Quick Eye Protection Filter Chip
+            Surface(
+                onClick = { onUpdateSettings(settings.copy(eyeFilterEnabled = !settings.eyeFilterEnabled)) },
+                shape = RoundedCornerShape(18.dp),
+                color = if (settings.eyeFilterEnabled) p.goldSoft else p.surface,
+                border = BorderStroke(1.dp, if (settings.eyeFilterEnabled) p.gold else p.border),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Visibility,
+                        contentDescription = "Eye filter",
+                        tint = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = if (settings.eyeFilterEnabled) "Eye Filter ON" else "Eye Filter",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
+                        color = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
+                    )
+                }
+            }
+        }
 
-        // Horizontal 10-Theme Swatch Strip
+        if (settings.eyeFilterEnabled) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Eye Filter Warmth", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                Text("${(eyeDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+            }
+            Slider(
+                value = eyeDraft,
+                onValueChange = { eyeDraft = it },
+                onValueChangeFinished = { onUpdateSettings(settings.copy(eyeFilterStrength = eyeDraft)) },
+                valueRange = 0.05f..0.60f,
+                colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+            )
+        }
+
+        // 10-Theme Horizontal Swatch Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -276,52 +451,59 @@ private fun QuickReaderSheetContent(
             }
         }
 
-        // Font Family Pills
+        // 8-Font Horizontal Strip
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            listOf("serif" to "Serif", "sans" to "Sans", "mono" to "Mono").forEach { (id, label) ->
-                val active = settings.fontFamily == id
+            AllMagiumFonts.forEach { fontOpt ->
+                val active = settings.fontFamily == fontOpt.id
                 Surface(
-                    onClick = { onUpdateSettings(settings.copy(fontFamily = id)) },
-                    modifier = Modifier.weight(1f),
+                    onClick = { onUpdateSettings(settings.copy(fontFamily = fontOpt.id)) },
                     shape = RoundedCornerShape(12.dp),
                     color = if (active) p.goldSoft else p.surface,
                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                 ) {
-                    Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
-                    }
+                    Text(
+                        text = fontOpt.displayName,
+                        fontFamily = fontOpt.family,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        color = if (active) p.gold else p.textPrimary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
 
-        // Font Size & Spacing
+        // Debounced Font Size & Line Spacing Sliders (zero disk-write spam!)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Font Size", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                Text("${(settings.fontScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                Text("${(fontDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
             }
             Slider(
-                value = settings.fontScale,
-                onValueChange = { onUpdateSettings(settings.copy(fontScale = it)) },
+                value = fontDraft,
+                onValueChange = { fontDraft = it },
+                onValueChangeFinished = { onUpdateSettings(settings.copy(fontScale = fontDraft)) },
                 valueRange = 0.75f..1.50f,
                 colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Line Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                Text("${(settings.lineHeightScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                Text("${(lineDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
             }
             Slider(
-                value = settings.lineHeightScale,
-                onValueChange = { onUpdateSettings(settings.copy(lineHeightScale = it)) },
+                value = lineDraft,
+                onValueChange = { lineDraft = it },
+                onValueChangeFinished = { onUpdateSettings(settings.copy(lineHeightScale = lineDraft)) },
                 valueRange = 0.85f..1.40f,
                 colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
             )
         }
 
-        // Quick Language Strip
+        // 20-Language Horizontal Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -338,9 +520,9 @@ private fun QuickReaderSheetContent(
                 ) {
                     Text(
                         text = loc.name,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         color = if (active) p.gold else p.textPrimary,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -384,7 +566,7 @@ private fun StoryHistorySheetContent(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, p.gold),
                 ) {
-                    Icon(Icons.Rounded.Undo, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Undo", color = p.gold, fontSize = 12.5.sp)
                 }

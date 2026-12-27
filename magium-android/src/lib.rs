@@ -413,3 +413,17 @@ pub extern "system" fn Java_com_magium_rust_MagiumBridge_nativeJumpToBook(
     });
     to_jstring(&mut env, out)
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_magium_rust_MagiumBridge_nativeGetScenePrefetchTexts(
+    mut env: JNIEnv,
+    _class: JClass,
+    scene_id: JString,
+) -> jstring {
+    let id = match get_string(&mut env, scene_id) {
+        Ok(s) => s,
+        Err(e) => return to_jstring(&mut env, err_json(e)),
+    };
+    let out = with_engine(|eng| ok_json(eng.get_scene_prefetch_texts(&id), None));
+    to_jstring(&mut env, out)
+}

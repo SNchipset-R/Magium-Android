@@ -1,0 +1,17 @@
+[package]
+name = "magium-desktop"
+version = "2.0.0"
+edition = "2021"
+description = "Native Linux & Windows Desktop Edition of Magium — By SNchipset"
+
+[dependencies]
+magium-core = { path = "../magium-core" }
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = "0.29"
+directories = "5"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
+
+[workspace]

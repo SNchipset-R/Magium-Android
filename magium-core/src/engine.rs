@@ -110,6 +110,42 @@ impl MagiumEngine {
                 ui.entry("navMenu".to_string()).or_insert_with(|| "Menu".to_string());
             }
 
+            // Seamlessly bypass inter-book warning notes & 25-achievement unlock restrictions
+            if let Some(ch11_end) = scenes.get_mut("Ch11b-Ending") {
+                for choice in &mut ch11_end.choices {
+                    if choice.target == "Ch11b-Credits" {
+                        choice.target = "B2-Ch01a-Intro".to_string();
+                        choice.set_variables.insert("v_current_scene".to_string(), "B2-Ch01a-Intro".to_string());
+                        choice.set_variables.insert("v_first_book_purchased".to_string(), "1".to_string());
+                        choice.set_variables.insert("v_b1_saved_stats".to_string(), "1".to_string());
+                        choice.set_variables.insert("v_chapter_save_counter".to_string(), "5".to_string());
+                        choice.set_variables.insert("v_checkpoint_rich".to_string(), "1".to_string());
+                        choice.special = Some("checkpoint_save".to_string());
+                    }
+                }
+            }
+            if let Some(b2_end) = scenes.get_mut("B2-Ch11c-Ending") {
+                for choice in &mut b2_end.choices {
+                    if choice.target == "B2-Ch11c-Credits" {
+                        choice.target = "B3-Ch01a-Intro".to_string();
+                        choice.set_variables.insert("v_current_scene".to_string(), "B3-Ch01a-Intro".to_string());
+                        choice.set_variables.insert("v_second_book_purchased".to_string(), "1".to_string());
+                        choice.set_variables.insert("v_b2_saved_stats".to_string(), "1".to_string());
+                        choice.set_variables.insert("v_chapter_save_counter".to_string(), "5".to_string());
+                        choice.set_variables.insert("v_checkpoint_rich".to_string(), "1".to_string());
+                        choice.special = Some("checkpoint_save".to_string());
+                    }
+                }
+            }
+            // Strip any achievement-count conditions on Book 2 / Book 3 unlock choices if reached via old save
+            for credits_id in ["Ch11b-Credits", "B2-Ch11c-Credits"] {
+                if let Some(cr) = scenes.get_mut(credits_id) {
+                    for choice in &mut cr.choices {
+                        choice.conditions = None;
+                    }
+                }
+            }
+
             bundles.insert(
                 locale.clone(),
                 LocaleBundle {
@@ -174,6 +210,21 @@ impl MagiumEngine {
                 serde_json::Value::String("Ch1-Intro1".to_string()),
             );
         }
+        // Automatically advance old saves parked on legacy inter-book paywall/warning screens
+        if let Some(cur) = state.get("v_current_scene").and_then(|v| v.as_str()) {
+            if cur == "Ch11b-Credits" {
+                state.insert("v_current_scene".to_string(), serde_json::json!("B2-Ch01a-Intro"));
+                state.insert("v_first_book_purchased".to_string(), serde_json::json!(1));
+                state.insert("v_b1_saved_stats".to_string(), serde_json::json!(1));
+            } else if cur == "B2-Ch11c-Credits" {
+                state.insert("v_current_scene".to_string(), serde_json::json!("B3-Ch01a-Intro"));
+                state.insert("v_second_book_purchased".to_string(), serde_json::json!(1));
+                state.insert("v_b2_saved_stats".to_string(), serde_json::json!(1));
+            }
+        }
+        // Always mark Books 1 & 2 unlocked (zero achievement-count restrictions!)
+        state.insert("v_first_book_purchased".to_string(), serde_json::json!(1));
+        state.insert("v_second_book_purchased".to_string(), serde_json::json!(1));
         if !state.contains_key("v_max_stat") {
             state.insert("v_max_stat".to_string(), serde_json::json!(3));
         }
@@ -915,107 +966,6 @@ impl MagiumEngine {
         Ok(())
     }
 
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
-    }
-
     pub fn mark_stats_intro_seen(&mut self) {
         self.store.settings.stats_intro_seen = true;
         self.persist();
@@ -1117,107 +1067,6 @@ impl MagiumEngine {
         Ok(())
     }
 
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
-    }
-
     pub fn save_checkpoint(&mut self) {
         let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
         let header = self.format_header(&self.current_scene_id());
@@ -1274,107 +1123,6 @@ impl MagiumEngine {
         Ok(())
     }
 
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
-    }
-
     pub fn rename_slot(&mut self, slot: usize, new_name: String) -> Result<(), String> {
         let key = format!("save{slot}");
         let rec = self
@@ -1388,107 +1136,6 @@ impl MagiumEngine {
         }
         self.persist();
         Ok(())
-    }
-
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
     }
 
     pub fn delete_slot(&mut self, slot: usize) {
@@ -1572,107 +1219,6 @@ impl MagiumEngine {
         Ok(())
     }
 
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
-    }
-
     pub fn export_achievements(&self) -> Result<String, String> {
         let json = serde_json::to_string(&self.store.achievements).map_err(|e| e.to_string())?;
         Ok(lzstring::compress_to_base64(&json))
@@ -1683,107 +1229,6 @@ impl MagiumEngine {
         self.store.achievements = map;
         self.persist();
         Ok(())
-    }
-
-
-    fn parse_legacy_ini_save(raw: &str) -> Option<VarMap> {
-        let mut map = VarMap::new();
-        for line in raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with('#') || trimmed.starts_with(';') {
-                continue;
-            }
-            let Some((raw_k, raw_v)) = trimmed.split_once('=') else {
-                continue;
-            };
-            let k = raw_k.trim();
-            let v = raw_v.trim();
-            if k.is_empty() {
-                continue;
-            }
-            let mapped_key = match k {
-                "available_point" | "available_points" => "v_available_points".to_string(),
-                "available_point_aux" => continue,
-                "max_stat" => "v_max_stat".to_string(),
-                "current_scene" => "v_current_scene".to_string(),
-                "strength" => "v_strength".to_string(),
-                "speed" | "agility" => "v_agility".to_string(),
-                "toughness" => "v_toughness".to_string(),
-                "reflexes" => "v_reflexes".to_string(),
-                "hearing" => "v_hearing".to_string(),
-                "observation" | "perception" => "v_perception".to_string(),
-                "ancient_languages" => "v_ancient_languages".to_string(),
-                "combat_technique" => "v_combat_technique".to_string(),
-                "premonition" => "v_premonition".to_string(),
-                "bluff" => "v_bluff".to_string(),
-                "magical_sense" => "v_magical_sense".to_string(),
-                "aura_hardening" => "v_aura_hardening".to_string(),
-                other if other.starts_with("v_") => other.to_string(),
-                other => format!("v_{other}"),
-            };
-            if let Ok(num) = v.parse::<i64>() {
-                map.insert(mapped_key, serde_json::json!(num));
-            } else {
-                map.insert(mapped_key, serde_json::Value::String(v.to_string()));
-            }
-        }
-        if map.is_empty() {
-            None
-        } else {
-            Self::ensure_default_vars(&mut map);
-            Some(map)
-        }
-    }
-
-    /// Auto-detects Export All, Single Save Slot, Achievements, JSON, or Legacy INI save text.
-    pub fn import_smart(&mut self, slot: usize, raw: &str) -> Result<String, String> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err("Empty save input".to_string());
-        }
-        // 1. Try Export All first (has currentState / saves / achievements map)
-        if let Some(decompressed) = lzstring::decompress_from_base64(trimmed) {
-            if let Ok(items) = serde_json::from_str::<BTreeMap<String, String>>(&decompressed) {
-                if items.contains_key("currentState") || items.keys().any(|k| k.starts_with("save")) {
-                    self.import_all(trimmed)?;
-                    return Ok("Restored full Magium backup (all saves & achievements)".to_string());
-                }
-            }
-        }
-        // 2. Try single save / achievements JSON or LZ-String
-        if let Ok(map) = Self::decode_magium_save_object(trimmed) {
-            if !map.is_empty() && map.keys().all(|k| k.starts_with("v_ac_")) {
-                for (k, v) in map {
-                    self.store.achievements.insert(k, v);
-                }
-                self.persist();
-                return Ok("Imported achievements backup".to_string());
-            }
-            self.import_slot(slot, trimmed)?;
-            return Ok(format!("Imported save into Slot {slot}"));
-        }
-        // 3. Try Legacy Clickteam INI / key=value text format
-        if let Some(mut map) = Self::parse_legacy_ini_save(trimmed) {
-            let now = Utc::now().format("%a, %d %b %Y %H:%M UTC").to_string();
-            let ach_keys: Vec<String> = map.keys().filter(|k| k.starts_with("v_ac_")).cloned().collect();
-            for k in ach_keys {
-                if let Some(v) = map.remove(&k) {
-                    self.store.achievements.entry(k).or_insert(v);
-                }
-            }
-            let key = format!("save{slot}");
-            self.store.saves.insert(
-                key,
-                SaveSlotRecord {
-                    name: format!("Imported Legacy Save — {now}"),
-                    date: now,
-                    state: map,
-                },
-            );
-            self.persist();
-            return Ok(format!("Imported legacy save file into Slot {slot}"));
-        }
-        Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
     }
 
     pub fn export_all(&self) -> Result<String, String> {
@@ -1967,14 +1412,59 @@ impl MagiumEngine {
         Err("Unrecognized save format. Supported: Magium Export All, Slot Save, Achievements, JSON, or Legacy INI.".to_string())
     }
 
+    pub fn get_scene_prefetch_texts(&self, scene_id: &str) -> Vec<String> {
+        let vars = self.combined_vars();
+        let story_bundle = self.active_story_bundle();
+        let Some(scene) = story_bundle.scenes.get(scene_id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for p in &scene.paragraphs {
+            if !Self::eval_conditions(&p.conditions, &vars) {
+                continue;
+            }
+            for chunk in p.text.split("\n\n") {
+                let cleaned = chunk
+                    .lines()
+                    .map(|l| l.trim())
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !cleaned.is_empty() {
+                    out.push(cleaned);
+                }
+            }
+        }
+        for c in &scene.choices {
+            if Self::eval_conditions(&c.conditions, &vars) && !c.text.is_empty() {
+                out.push(c.text.clone());
+            }
+        }
+        out
+    }
+
     pub fn update_settings(&mut self, settings: UserSettings) {
         let valid_font = match settings.font_family.as_str() {
-            "serif" | "sans" | "mono" => settings.font_family,
+            "serif" | "book" | "sans" | "humanist" | "condensed" | "mono" | "typewriter" | "rounded" => {
+                settings.font_family
+            }
             _ => "serif".to_string(),
         };
         let valid_width = match settings.reading_width.as_str() {
             "compact" | "balanced" | "wide" => settings.reading_width,
             _ => "balanced".to_string(),
+        };
+        let valid_eye = match settings.eye_filter_preset.as_str() {
+            "amber" | "warm" | "sepia" | "rose" | "night-dim" => settings.eye_filter_preset,
+            _ => "amber".to_string(),
+        };
+        let valid_mag_size = match settings.magnifier_size.as_str() {
+            "compact" | "medium" | "large" => settings.magnifier_size,
+            _ => "medium".to_string(),
+        };
+        let valid_choice_style = match settings.choice_style.as_str() {
+            "pillar" | "minimal" | "card" => settings.choice_style,
+            _ => "pillar".to_string(),
         };
         self.store.settings = UserSettings {
             locale: if self.bundles.contains_key(&settings.locale) {
@@ -1993,6 +1483,16 @@ impl MagiumEngine {
             haptics_enabled: settings.haptics_enabled,
             keep_screen_on: settings.keep_screen_on,
             auto_translate_story: settings.auto_translate_story,
+            eye_filter_enabled: settings.eye_filter_enabled,
+            eye_filter_strength: settings.eye_filter_strength.clamp(0.05, 0.65),
+            eye_filter_preset: valid_eye,
+            magnifier_enabled: settings.magnifier_enabled,
+            magnifier_zoom: settings.magnifier_zoom.clamp(1.25, 3.0),
+            magnifier_size: valid_mag_size,
+            magnifier_delay_ms: settings.magnifier_delay_ms.clamp(250, 1200),
+            battery_saver_mode: settings.battery_saver_mode,
+            paragraph_spacing: settings.paragraph_spacing.clamp(0.7, 1.6),
+            choice_style: valid_choice_style,
         };
         self.persist();
     }

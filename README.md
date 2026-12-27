@@ -1,45 +1,59 @@
-# Magium for Android — By SNchipset
+# Magium — Android, Linux & Windows Edition (By SNchipset)
 
-A modern native Android rebuild of the beloved interactive fiction RPG **Magium** (Books 1, 2, and 3), powered by a fast **Rust** story engine (`magium-core`) and a sleek **Jetpack Compose** Material 3 UI designed for modern Android devices (Android 15/16+, 16 KB page-size aligned, edge-to-edge, predictive back, and adaptive big-screen layouts).
+A modern native rebuild of the beloved interactive fiction RPG **Magium** (Books 1, 2, and 3), powered by a fast **Rust** story engine (`magium-core`) with a **Jetpack Compose** Material 3 UI for Android (Android 15/16+, 16 KB page-size aligned) and a native **`egui` / `eframe`** desktop app for **Linux** and **Windows**.
 
 > **In Memory of Cristian Mihailescu**  
-> Magium was originally written and created by Cristian Mihailescu. Following his passing in August 2024, this project builds on the community preservation repository [`thuiop/magium-dev`](https://github.com/thuiop/magium-dev) (MIT License) to keep Magium playable and beautifully presented on modern Android devices.
+> Magium was originally written and created by Cristian Mihailescu. Following his passing in August 2024, this project builds on the community preservation repository [`thuiop/magium-dev`](https://github.com/thuiop/magium-dev) (MIT License) to keep Magium playable and beautifully presented across modern devices.
 
 ---
 
-## Features
+## Downloads
 
-- **Complete Books 1, 2 & 3** — Every chapter, stat check, branching variable, checkpoint, achievement, and Easter egg (including Book 1 Ch. 6 *Eiden vs. Dragon* overdrive & Book 3 Aura/Magic unlocks).
-- **Refined Editorial UI**
-  - Clean serif **Magium** header with Book & Chapter subtitle and hairline chapter progress bar.
-  - Redesigned illuminated choice cards with vertical accent pillars and diamond runes.
-  - **Collapsible Floating Bubble Dock** — keeps navigation tucked into a single unobtrusive orb until tapped, maximizing reading space.
-- **10 Curated Themes** — *Obsidian Grimoire*, *Arcane Vortex*, *Varathia Parchment*, *Classic Daylight*, *Emerald Spire*, *Crimson Dragon*, *Royal Sapphire*, *Catppuccin Latte*, *Catppuccin Mocha*, and *Midnight OLED*.
-- **5 Languages + Full RTL Arabic** — English, العربية (RTL), Español, Français, and Deutsch, with automatic on-device cached story translation for AR/ES/DE.
-- **Reader & Gameplay Tools**
-  - **1-Tap Undo Last Choice** (rewinds up to 10 decisions cleanly).
-  - **Quick Save / Quick Load**, **Journey History Log**, and **`Aa` Quick Reader Sheet** directly from the story screen.
-  - **50 Save Slots** + **File Backup/Import (`.txt`)** + **100% `magium-dev` LZ-String Base64 compatibility** + Legacy INI save importer + **No-Root Book 2 / Book 3 Quick Start**.
-  - **Stat Device** with `−`/`+` allocation controls and tappable **Stat Lore** descriptions.
-  - **Achievements** with Search and *All / Unlocked / Locked* filters.
-- **Modern Android Architecture**
-  - Pure Rust engine (`magium-core`) + multi-ABI JNI (`arm64-v8a`, `armeabi-v7a`, `x86_64`) linked with `-Wl,-z,max-page-size=16384` for Android 15/16+ 16 KB page-size devices.
+Grab the latest builds directly from **[GitHub Releases](https://github.com/SNchipset-R/Magium-Android/releases/latest)**:
+- **Android**: `Magium-v2.0.0-android-universal.apk` (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+- **Linux (x86_64)**: `Magium-v2.0.0-linux-x86_64` (`chmod +x` and run)
+- **Windows (x86_64)**: `Magium-v2.0.0-windows-x86_64.exe`
+
+---
+
+## Key Features (v2.0.0)
+
+- **Complete Books 1, 2 & 3 — Zero Restrictions**: Every chapter, stat check, checkpoint, achievement, and Easter egg included, with inter-book warning popups and old 25-achievement Book 2/3 gates completely removed.
+- **20 Languages & Fast Smart Translation**:
+  - Native original game files used directly for **English** and **Français**.
+  - 18 additional languages including **Hindi, Tamil, Telugu, Bengali, Marathi, Urdu**, Arabic (kept strictly **Left-to-Right** on screen), Spanish, German, Portuguese, Russian, Turkish, Indonesian, Italian, Japanese, Korean, Simplified Chinese, and Polish.
+  - **Character & Lore Name Protection**: Names like `"Rose"`, `"Flower"`, `"Barry"`, `"Daren"`, `"Kate"`, `"Eiden"`, etc. stay untranslated, quoted in `""`, and preserve accurate gender pronouns/verbs in translated languages.
+  - Parallel batch translation + on-device disk caching + predictive next-scene background prefetching.
+- **Eye Protection Filter**: Warm blue-light screen filter with 4 presets (*Warm Amber*, *Sepia Parchment*, *Deep Night*, *Soft Sunset*), strength slider, and quick toggle in `Aa`.
+- **Press-and-Hold Magnifying Pill**: Hardware-accelerated magnifier lens on story text with customizable zoom (`1.25×–3.0×`), pill size, and hold delay.
+- **10 Themes & 8 Real Fonts**: *Obsidian Grimoire*, *Arcane Vortex*, *Varathia Parchment*, *Classic Daylight*, *Emerald Spire*, *Crimson Dragon*, *Royal Sapphire*, *Catppuccin Latte*, *Catppuccin Mocha*, and *Midnight OLED* paired with 8 bundled font families.
+- **Spring-Animated Custom Dock**: Collapsible floating arcane orb expanding with spring physics into 5 bespoke custom-drawn Canvas glyph icons.
+- **Battery Optimization**: Debounced settings sliders (commit only on release), HTTP keep-alive reuse, and a dedicated **Battery Saver Mode** toggle.
+- **In-App GitHub Updater**: Checks GitHub Releases automatically, displays changelogs, downloads updates with progress, and installs directly.
+- **Cross-Platform Desktop Support**: Native Linux and Windows executables powered by the same `magium-core` Rust crate.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ---
 
 ## Building from Source
 
 ### Prerequisites
-- Rust toolchain with Android targets (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`)
-- Android NDK r27c+ & Android SDK Platform 35
-- JDK 17 or 21 & Gradle 8.11+
+- Rust toolchain (`rustup`)
+- For Android: targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`, Android NDK r27c+, Android SDK Platform 35, JDK 17/21, Gradle 8.11+
+- For Linux/Windows desktop: standard Rust host toolchain (`cargo build --release`)
 
 ### 1. Clone Story Data
 ```bash
 git clone https://github.com/thuiop/magium-dev.git upstream-magium-dev
 ```
 
-### 2. Run Rust Unit Tests & Build Native Libraries
+### 2. Build Native Desktop App (Linux / Windows)
+```bash
+cargo build --manifest-path magium-desktop/Cargo.toml --release
+```
+
+### 3. Run Unit Tests & Build Android Native Libraries
 ```bash
 cargo test -p magium-core
 
@@ -59,7 +73,7 @@ cargo build -p magium-android --release --target x86_64-linux-android
 
 Copy the built `libmagium_android.so` files into `android-app/app/src/main/jniLibs/<abi>/`.
 
-### 3. Build Android APK
+### 4. Build Android APK
 ```bash
 cd android-app
 gradle assembleRelease
@@ -70,4 +84,4 @@ gradle assembleRelease
 ## Credits & License
 - **Original Game & Story**: Cristian Mihailescu
 - **Open-Source Preservation & Data**: [`thuiop/magium-dev`](https://github.com/thuiop/magium-dev) (MIT License)
-- **Android Rebuild & UI Design**: **SNchipset**
+- **Android & Desktop Rebuild / UI Design**: **SNchipset**

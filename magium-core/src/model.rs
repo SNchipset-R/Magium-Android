@@ -94,6 +94,19 @@ pub struct UserSettings {
     pub haptics_enabled: bool,
     pub keep_screen_on: bool,
     pub auto_translate_story: bool,
+    // Eye Protection Filter
+    pub eye_filter_enabled: bool,
+    pub eye_filter_strength: f32,
+    pub eye_filter_preset: String,
+    // Magnifying Pill
+    pub magnifier_enabled: bool,
+    pub magnifier_zoom: f32,
+    pub magnifier_size: String,
+    pub magnifier_delay_ms: i32,
+    // Battery & Extra Customization
+    pub battery_saver_mode: bool,
+    pub paragraph_spacing: f32,
+    pub choice_style: String,
 }
 
 impl Default for UserSettings {
@@ -111,6 +124,16 @@ impl Default for UserSettings {
             haptics_enabled: true,
             keep_screen_on: false,
             auto_translate_story: true,
+            eye_filter_enabled: false,
+            eye_filter_strength: 0.25,
+            eye_filter_preset: "amber".to_string(),
+            magnifier_enabled: true,
+            magnifier_zoom: 1.8,
+            magnifier_size: "medium".to_string(),
+            magnifier_delay_ms: 450,
+            battery_saver_mode: false,
+            paragraph_spacing: 1.0,
+            choice_style: "pillar".to_string(),
         }
     }
 }

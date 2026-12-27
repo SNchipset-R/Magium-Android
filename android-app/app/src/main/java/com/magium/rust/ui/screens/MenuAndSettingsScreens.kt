@@ -30,7 +30,9 @@ import androidx.compose.ui.unit.sp
 import com.magium.rust.LocaleOptionDto
 import com.magium.rust.MagiumTab
 import com.magium.rust.R
+import com.magium.rust.UpdateInfo
 import com.magium.rust.UserSettingsDto
+import com.magium.rust.ui.theme.AllMagiumFonts
 import com.magium.rust.ui.theme.AllMagiumPalettes
 import com.magium.rust.ui.theme.LocalMagiumPalette
 import com.magium.rust.ui.theme.resolveFontFamily
@@ -41,11 +43,17 @@ fun MenuScreen(
     hasCheckpoint: Boolean,
     hasQuickSave: Boolean,
     sceneHeader: String,
+    appVersion: String,
+    updateInfo: UpdateInfo?,
+    isCheckingUpdate: Boolean,
+    updateDownloadProgress: Float?,
     bottomContentPadding: PaddingValues,
     onNavigate: (MagiumTab) -> Unit,
     onNewGame: () -> Unit,
     onQuickLoad: () -> Unit,
     onLoadCheckpoint: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
     var showNewGameConfirm by remember { mutableStateOf(false) }
@@ -102,7 +110,7 @@ fun MenuScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(68.dp)
+                                .size(72.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Color.Black)
                                 .border(1.5.dp, p.borderAccent, RoundedCornerShape(18.dp)),
@@ -126,10 +134,10 @@ fun MenuScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "By SNchipset",
+                            text = "By SNchipset • v$appVersion",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 12.5.sp,
-                                letterSpacing = 1.2.sp,
+                                fontSize = 12.sp,
+                                letterSpacing = 1.1.sp,
                             ),
                             color = p.textPrimary.copy(alpha = 0.85f),
                         )
@@ -139,6 +147,44 @@ fun MenuScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = p.textSecondary,
                         )
+                    }
+                }
+            }
+
+            if (updateInfo != null && updateInfo.isNewer) {
+                item(key = "menu_update_card") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = p.goldSoft,
+                        border = BorderStroke(1.2.dp, p.gold),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = p.gold)
+                                Text("Update Ready: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
+                            }
+                            Text(updateInfo.changelog.take(220), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp), color = p.textPrimary)
+                            if (updateDownloadProgress != null) {
+                                LinearProgressIndicator(
+                                    progress = { updateDownloadProgress },
+                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                    color = p.gold,
+                                    trackColor = p.border,
+                                )
+                            } else {
+                                Button(
+                                    onClick = onDownloadUpdate,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.gold, contentColor = p.background),
+                                ) {
+                                    Text("Download & Install v${updateInfo.latestVersion}", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -176,7 +222,7 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuSaveLoadText"] ?: "Save / Load game",
-                    subtitle = "50 save slots + import & export",
+                    subtitle = "50 save slots + file backup & import",
                     icon = Icons.Rounded.Bookmarks,
                     accent = p.gold,
                     onClick = { onNavigate(MagiumTab.SAVES) },
@@ -194,10 +240,20 @@ fun MenuScreen(
             item {
                 MenuActionCard(
                     title = ui["menuSettingsText"] ?: "Settings",
-                    subtitle = "10 themes, 5 languages, typography & reader options",
+                    subtitle = "Eye filter, magnifier, 10 themes, 8 fonts & 20 languages",
                     icon = Icons.Rounded.Tune,
                     accent = p.aura,
                     onClick = { onNavigate(MagiumTab.SETTINGS) },
+                )
+            }
+            item {
+                MenuActionCard(
+                    title = if (isCheckingUpdate) "Checking GitHub releases…" else "Check for Updates",
+                    subtitle = "Current version: v$appVersion (GitHub Releases)",
+                    icon = Icons.Rounded.SystemUpdateAlt,
+                    accent = p.success,
+                    enabled = !isCheckingUpdate,
+                    onClick = onCheckUpdates,
                 )
             }
             item {
@@ -286,12 +342,27 @@ fun SettingsScreen(
     settings: UserSettingsDto,
     locales: List<LocaleOptionDto>,
     ui: Map<String, String>,
+    appVersion: String,
+    updateInfo: UpdateInfo?,
+    isCheckingUpdate: Boolean,
+    updateDownloadProgress: Float?,
     bottomContentPadding: PaddingValues,
     onUpdateSettings: (UserSettingsDto) -> Unit,
     onActivateCheatMode: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
     var showCheatConfirm by remember { mutableStateOf(false) }
+    var langQuery by remember { mutableStateOf("") }
+
+    // Local debounced slider drafts (commits to Rust/disk only on drag finish -> huge battery win!)
+    var eyeStrengthDraft by remember(settings.eyeFilterStrength) { mutableFloatStateOf(settings.eyeFilterStrength) }
+    var magZoomDraft by remember(settings.magnifierZoom) { mutableFloatStateOf(settings.magnifierZoom) }
+    var magDelayDraft by remember(settings.magnifierDelayMs) { mutableFloatStateOf(settings.magnifierDelayMs.toFloat()) }
+    var fontScaleDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
+    var lineHeightDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
+    var paraSpaceDraft by remember(settings.paragraphSpacing) { mutableFloatStateOf(settings.paragraphSpacing) }
 
     if (showCheatConfirm) {
         AlertDialog(
@@ -335,324 +406,472 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 10 Curated Themes (2-column Visual Cards)
-            item(key = "theme_picker") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = p.surface,
-                    border = BorderStroke(1.dp, p.border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+            // 1. Eye Protection Filter Section
+            item(key = "eye_filter_section") {
+                SettingsSectionCard(title = "Eye Protection Filter", icon = Icons.Rounded.Visibility) {
+                    SettingsToggleRow(
+                        title = "Enable eye protection filter",
+                        subtitle = "Reduces blue light with a warm screen tint across the entire app",
+                        checked = settings.eyeFilterEnabled,
+                        onCheckedChange = { onUpdateSettings(settings.copy(eyeFilterEnabled = it)) },
+                    )
+                    if (settings.eyeFilterEnabled) {
+                        Text("Filter Tone", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        val presets = listOf(
+                            Triple("amber", "Amber", Color(0xFFFFA834)),
+                            Triple("warm", "Warm", Color(0xFFFF9838)),
+                            Triple("sepia", "Sepia", Color(0xFFC48B45)),
+                            Triple("rose", "Rose", Color(0xFFFF8898)),
+                            Triple("night-dim", "Dimmer", Color(0xFF3A3530)),
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("Themes", style = MaterialTheme.typography.titleMedium, color = p.gold)
-                            Text("${AllMagiumPalettes.size} themes", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = p.textSecondary)
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AllMagiumPalettes.chunked(2).forEach { rowPals ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    rowPals.forEach { pal ->
-                                        val selected = settings.theme == pal.id
-                                        Surface(
-                                            onClick = { onUpdateSettings(settings.copy(theme = pal.id)) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = pal.surface,
-                                            border = BorderStroke(
-                                                width = if (selected) 2.dp else 1.dp,
-                                                color = if (selected) pal.gold else pal.border,
-                                            ),
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(18.dp)
-                                                                .clip(CircleShape)
-                                                                .background(pal.background)
-                                                                .border(1.5.dp, pal.gold, CircleShape),
-                                                        )
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(18.dp)
-                                                                .clip(CircleShape)
-                                                                .background(pal.gold),
-                                                        )
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(18.dp)
-                                                                .clip(CircleShape)
-                                                                .background(pal.aura),
-                                                        )
-                                                    }
-                                                    if (selected) {
-                                                        Icon(
-                                                            Icons.Rounded.CheckCircle,
-                                                            contentDescription = null,
-                                                            tint = pal.gold,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = pal.displayName,
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp),
-                                                    color = pal.textPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = pal.subtitle,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                                    color = pal.textSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (rowPals.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5-Language Switcher + Auto-Translate Story Toggle
-            item(key = "language_picker") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = p.surface,
-                    border = BorderStroke(1.dp, p.border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = ui["settingsLanguageText"] ?: "Language",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = p.gold,
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            locales.chunked(2).forEach { rowLocs ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    rowLocs.forEach { loc ->
-                                        val active = settings.locale == loc.code
-                                        Surface(
-                                            onClick = { onUpdateSettings(settings.copy(locale = loc.code)) },
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (active) p.goldSoft else p.surfaceElevated,
-                                            border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) p.gold else p.border),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Text(
-                                                    text = loc.name,
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.5.sp),
-                                                    color = if (active) p.gold else p.textPrimary,
-                                                )
-                                                if (active) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = p.gold, modifier = Modifier.size(17.dp))
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (rowLocs.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-
-                        SettingsToggleRow(
-                            title = "Auto-translate story scenes",
-                            subtitle = "Translates chapters for العربية, Español & Deutsch and caches them offline",
-                            checked = settings.autoTranslateStory,
-                            onCheckedChange = { onUpdateSettings(settings.copy(autoTranslateStory = it)) },
-                        )
-                    }
-                }
-            }
-
-            // Typography & Layout Settings + Live Preview
-            item(key = "typography_settings") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = p.surface,
-                    border = BorderStroke(1.dp, p.border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text("Reading Typography", style = MaterialTheme.typography.titleMedium, color = p.gold)
-
-                        // Font Family
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("serif" to "Serif", "sans" to "Sans", "mono" to "Mono").forEach { (id, label) ->
-                                val active = settings.fontFamily == id
+                            presets.forEach { (id, label, swatch) ->
+                                val active = settings.eyeFilterPreset == id
                                 Surface(
-                                    onClick = { onUpdateSettings(settings.copy(fontFamily = id)) },
+                                    onClick = { onUpdateSettings(settings.copy(eyeFilterPreset = id)) },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = if (active) p.goldSoft else p.surfaceElevated,
                                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                                 ) {
-                                    Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = label,
-                                            fontFamily = resolveFontFamily(id),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (active) p.gold else p.textPrimary,
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(1.dp, p.border, CircleShape),
                                         )
+                                        Text(label, fontSize = 10.5.sp, color = if (active) p.gold else p.textPrimary, maxLines = 1)
                                     }
                                 }
                             }
                         }
 
-                        // Reading Width (great for big-screen phones & tablets)
-                        Text("Page Width", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf("compact" to "Compact", "balanced" to "Balanced", "wide" to "Wide").forEach { (id, label) ->
-                                val active = settings.readingWidth == id
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Filter Strength", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${(eyeStrengthDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                        }
+                        Slider(
+                            value = eyeStrengthDraft,
+                            onValueChange = { eyeStrengthDraft = it },
+                            onValueChangeFinished = { onUpdateSettings(settings.copy(eyeFilterStrength = eyeStrengthDraft)) },
+                            valueRange = 0.05f..0.60f,
+                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                        )
+                    }
+                }
+            }
+
+            // 2. Magnifying Pill Section
+            item(key = "magnifier_section") {
+                SettingsSectionCard(title = "Magnifying Pill", icon = Icons.Rounded.ZoomIn) {
+                    SettingsToggleRow(
+                        title = "Enable press-and-hold magnifying pill",
+                        subtitle = "Press and hold on any story text to reveal a floating zoomed pill lens",
+                        checked = settings.magnifierEnabled,
+                        onCheckedChange = { onUpdateSettings(settings.copy(magnifierEnabled = it)) },
+                    )
+                    if (settings.magnifierEnabled) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Zoom Magnification", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${String.format("%.2f", magZoomDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                        }
+                        Slider(
+                            value = magZoomDraft,
+                            onValueChange = { magZoomDraft = it },
+                            onValueChangeFinished = { onUpdateSettings(settings.copy(magnifierZoom = magZoomDraft)) },
+                            valueRange = 1.25f..3.0f,
+                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                        )
+
+                        Text("Pill Size", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("compact" to "Compact", "medium" to "Medium", "large" to "Large").forEach { (id, label) ->
+                                val active = settings.magnifierSize == id
                                 Surface(
-                                    onClick = { onUpdateSettings(settings.copy(readingWidth = id)) },
+                                    onClick = { onUpdateSettings(settings.copy(magnifierSize = id)) },
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     color = if (active) p.goldSoft else p.surfaceElevated,
                                     border = BorderStroke(1.dp, if (active) p.gold else p.border),
                                 ) {
                                     Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (active) p.gold else p.textPrimary,
-                                        )
+                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
                                     }
                                 }
                             }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Font Size", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
-                            Text("${(settings.fontScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                            Text("Hold Duration", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${magDelayDraft.toInt()} ms", style = MaterialTheme.typography.labelLarge, color = p.gold)
                         }
                         Slider(
-                            value = settings.fontScale,
-                            onValueChange = { onUpdateSettings(settings.copy(fontScale = it)) },
-                            valueRange = 0.75f..1.50f,
+                            value = magDelayDraft,
+                            onValueChange = { magDelayDraft = it },
+                            onValueChangeFinished = { onUpdateSettings(settings.copy(magnifierDelayMs = magDelayDraft.toInt())) },
+                            valueRange = 250f..1000f,
                             colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
                         )
+                    }
+                }
+            }
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Line Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
-                            Text("${(settings.lineHeightScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+            // 3. 10 Curated Themes
+            item(key = "theme_picker") {
+                SettingsSectionCard(title = "Themes (${AllMagiumPalettes.size})", icon = Icons.Rounded.Palette) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AllMagiumPalettes.chunked(2).forEach { rowPals ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                rowPals.forEach { pal ->
+                                    val selected = settings.theme == pal.id
+                                    Surface(
+                                        onClick = { onUpdateSettings(settings.copy(theme = pal.id)) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = pal.surface,
+                                        border = BorderStroke(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) pal.gold else pal.border,
+                                        ),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(pal.background).border(1.5.dp, pal.gold, CircleShape))
+                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(pal.gold))
+                                                    Box(Modifier.size(16.dp).clip(CircleShape).background(pal.aura))
+                                                }
+                                                if (selected) {
+                                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = pal.gold, modifier = Modifier.size(17.dp))
+                                                }
+                                            }
+                                            Text(pal.displayName, style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp), color = pal.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(pal.subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = pal.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if (rowPals.size == 1) Spacer(Modifier.weight(1f))
+                            }
                         }
-                        Slider(
-                            value = settings.lineHeightScale,
-                            onValueChange = { onUpdateSettings(settings.copy(lineHeightScale = it)) },
-                            valueRange = 0.85f..1.40f,
-                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
-                        )
+                    }
+                }
+            }
 
+            // 4. 20 Languages Switcher (Native EN/FR + 18 Fast Name-Protected Languages)
+            item(key = "language_picker") {
+                val filteredLocales = remember(locales, langQuery) {
+                    val q = langQuery.trim().lowercase()
+                    if (q.isEmpty()) locales else locales.filter {
+                        it.name.lowercase().contains(q) || it.code.lowercase().contains(q)
+                    }
+                }
+                SettingsSectionCard(
+                    title = "${ui["settingsLanguageText"] ?: "Language"} (${locales.size})",
+                    icon = Icons.Rounded.Translate,
+                ) {
+                    Text(
+                        text = "English & Français use native built-in game files. All other 18 languages (Arabic LTR, Indian & global) protect character names like \"Rose\" and pre-cache upcoming scenes for instant loading.",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = p.textSecondary,
+                    )
+                    OutlinedTextField(
+                        value = langQuery,
+                        onValueChange = { langQuery = it },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = p.textSecondary) },
+                        placeholder = { Text("Search 20 languages…", color = p.textSecondary) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filteredLocales.chunked(2).forEach { rowLocs ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowLocs.forEach { loc ->
+                                    val active = settings.locale == loc.code
+                                    Surface(
+                                        onClick = { onUpdateSettings(settings.copy(locale = loc.code)) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (active) p.goldSoft else p.surfaceElevated,
+                                        border = BorderStroke(if (active) 1.5.dp else 1.dp, if (active) p.gold else p.border),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = loc.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.5.sp),
+                                                color = if (active) p.gold else p.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (active) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                                if (rowLocs.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    SettingsToggleRow(
+                        title = "Auto-translate story scenes",
+                        subtitle = "Fast parallel translation with offline caching for non-native languages",
+                        checked = settings.autoTranslateStory,
+                        onCheckedChange = { onUpdateSettings(settings.copy(autoTranslateStory = it)) },
+                    )
+                }
+            }
+
+            // 5. Typography, 8 Bundled Fonts & Layout Customization
+            item(key = "typography_settings") {
+                SettingsSectionCard(title = "Typography & Layout", icon = Icons.Rounded.TextFields) {
+                    Text("Font Family (${AllMagiumFonts.size} fonts)", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AllMagiumFonts.chunked(2).forEach { rowFonts ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowFonts.forEach { fontOpt ->
+                                    val active = settings.fontFamily == fontOpt.id
+                                    Surface(
+                                        onClick = { onUpdateSettings(settings.copy(fontFamily = fontOpt.id)) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (active) p.goldSoft else p.surfaceElevated,
+                                        border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                    ) {
+                                        Box(Modifier.padding(vertical = 10.dp, horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = fontOpt.displayName,
+                                                fontFamily = fontOpt.family,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (active) p.gold else p.textPrimary,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (rowFonts.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    Text("Choice Card Style", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("pillar" to "Accent Pillar", "card" to "Rounded Card", "minimal" to "Minimal").forEach { (id, label) ->
+                            val active = settings.choiceStyle == id
+                            Surface(
+                                onClick = { onUpdateSettings(settings.copy(choiceStyle = id)) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) p.goldSoft else p.surfaceElevated,
+                                border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                            ) {
+                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) p.gold else p.textPrimary)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("Page Width", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("compact" to "Compact", "balanced" to "Balanced", "wide" to "Wide").forEach { (id, label) ->
+                            val active = settings.readingWidth == id
+                            Surface(
+                                onClick = { onUpdateSettings(settings.copy(readingWidth = id)) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) p.goldSoft else p.surfaceElevated,
+                                border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                            ) {
+                                Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
+                                }
+                            }
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Font Size", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text("${(fontScaleDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                    }
+                    Slider(
+                        value = fontScaleDraft,
+                        onValueChange = { fontScaleDraft = it },
+                        onValueChangeFinished = { onUpdateSettings(settings.copy(fontScale = fontScaleDraft)) },
+                        valueRange = 0.75f..1.50f,
+                        colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                    )
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Line Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text("${(lineHeightDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                    }
+                    Slider(
+                        value = lineHeightDraft,
+                        onValueChange = { lineHeightDraft = it },
+                        onValueChangeFinished = { onUpdateSettings(settings.copy(lineHeightScale = lineHeightDraft)) },
+                        valueRange = 0.85f..1.40f,
+                        colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                    )
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Paragraph Spacing", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                        Text("${(paraSpaceDraft * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                    }
+                    Slider(
+                        value = paraSpaceDraft,
+                        onValueChange = { paraSpaceDraft = it },
+                        onValueChangeFinished = { onUpdateSettings(settings.copy(paragraphSpacing = paraSpaceDraft)) },
+                        valueRange = 0.70f..1.60f,
+                        colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = p.background,
+                        border = BorderStroke(1.dp, p.border),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "They say there is a very fine line between bravery and stupidity. As I stand here in the middle of this forest...",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = resolveFontFamily(settings.fontFamily),
+                                fontSize = (17.5f * fontScaleDraft).sp,
+                                lineHeight = (29.0f * fontScaleDraft * lineHeightDraft).sp,
+                                textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
+                            ),
+                            color = p.textPrimary,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                }
+            }
+
+            // 6. Battery & Reader Experience
+            item(key = "battery_and_reader") {
+                SettingsSectionCard(title = "Battery & Reader Experience", icon = Icons.Rounded.BatterySaver) {
+                    SettingsToggleRow(
+                        title = "Battery Saver Mode",
+                        subtitle = "Disables animations & predictive pre-fetching to maximize battery life",
+                        checked = settings.batterySaverMode,
+                        onCheckedChange = { onUpdateSettings(settings.copy(batterySaverMode = it)) },
+                    )
+                    SettingsToggleRow(
+                        title = "Justified paragraphs",
+                        subtitle = "Align story text evenly to both margins",
+                        checked = settings.justifyText,
+                        onCheckedChange = { onUpdateSettings(settings.copy(justifyText = it)) },
+                    )
+                    SettingsToggleRow(
+                        title = "Illuminated drop caps",
+                        subtitle = "Highlight the opening letter of each scene",
+                        checked = settings.dropCap,
+                        onCheckedChange = { onUpdateSettings(settings.copy(dropCap = it)) },
+                    )
+                    SettingsToggleRow(
+                        title = "Haptic feedback",
+                        subtitle = "Subtle tactile pulse when making choices",
+                        checked = settings.hapticsEnabled,
+                        onCheckedChange = { onUpdateSettings(settings.copy(hapticsEnabled = it)) },
+                    )
+                    SettingsToggleRow(
+                        title = "Keep screen awake",
+                        subtitle = "Prevent the display from dimming while reading",
+                        checked = settings.keepScreenOn,
+                        onCheckedChange = { onUpdateSettings(settings.copy(keepScreenOn = it)) },
+                    )
+                }
+            }
+
+            // 7. In-App GitHub Updater
+            item(key = "updater_section") {
+                SettingsSectionCard(title = "App Updates (GitHub Releases)", icon = Icons.Rounded.SystemUpdate) {
+                    Text(
+                        text = "Installed version: v$appVersion • Source: SNchipset-R/Magium-Android",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textSecondary,
+                    )
+                    if (updateInfo != null && updateInfo.isNewer) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = p.background,
-                            border = BorderStroke(1.dp, p.border),
+                            color = p.goldSoft,
+                            border = BorderStroke(1.dp, p.gold),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = "They say there is a very fine line between bravery and stupidity. As I stand here in the middle of this forest...",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = resolveFontFamily(settings.fontFamily),
-                                    fontSize = (17.5f * settings.fontScale).sp,
-                                    lineHeight = (29.0f * settings.fontScale * settings.lineHeightScale).sp,
-                                    textAlign = if (settings.justifyText) TextAlign.Justify else TextAlign.Start,
-                                ),
-                                color = p.textPrimary,
-                                modifier = Modifier.padding(14.dp),
-                            )
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("New version available: v${updateInfo.latestVersion}", style = MaterialTheme.typography.titleMedium, color = p.gold)
+                                Text(updateInfo.changelog, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = p.textPrimary)
+                                if (updateDownloadProgress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { updateDownloadProgress },
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                        color = p.gold,
+                                        trackColor = p.border,
+                                    )
+                                } else {
+                                    Button(
+                                        onClick = onDownloadUpdate,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = p.gold, contentColor = p.background),
+                                    ) {
+                                        Text("Download & Install Update", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-            }
-
-            // Reader Experience Toggles
-            item(key = "reader_toggles") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = p.surface,
-                    border = BorderStroke(1.dp, p.border),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    OutlinedButton(
+                        enabled = !isCheckingUpdate && updateDownloadProgress == null,
+                        onClick = onCheckUpdates,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, p.borderAccent),
                     ) {
-                        Text("Reader Experience", style = MaterialTheme.typography.titleMedium, color = p.gold)
-                        SettingsToggleRow(
-                            title = "Justified paragraphs",
-                            subtitle = "Align story text evenly to both margins",
-                            checked = settings.justifyText,
-                            onCheckedChange = { onUpdateSettings(settings.copy(justifyText = it)) },
-                        )
-                        SettingsToggleRow(
-                            title = "Illuminated drop caps",
-                            subtitle = "Highlight the opening letter of each scene",
-                            checked = settings.dropCap,
-                            onCheckedChange = { onUpdateSettings(settings.copy(dropCap = it)) },
-                        )
-                        SettingsToggleRow(
-                            title = "Haptic feedback",
-                            subtitle = "Subtle tactile pulse when making choices",
-                            checked = settings.hapticsEnabled,
-                            onCheckedChange = { onUpdateSettings(settings.copy(hapticsEnabled = it)) },
-                        )
-                        SettingsToggleRow(
-                            title = "Keep screen awake",
-                            subtitle = "Prevent the display from dimming while reading",
-                            checked = settings.keepScreenOn,
-                            onCheckedChange = { onUpdateSettings(settings.copy(keepScreenOn = it)) },
+                        Text(
+                            text = if (isCheckingUpdate) "Checking GitHub…" else "Check for Updates Now",
+                            color = p.gold,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
             }
 
-            // Cheat Mode
+            // 8. Cheat Mode
             item(key = "cheat_mode") {
                 Surface(
                     onClick = { showCheatConfirm = true },
@@ -682,6 +901,35 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = LocalMagiumPalette.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = p.surface,
+        border = BorderStroke(1.dp, p.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = p.gold, modifier = Modifier.size(20.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = p.gold)
+            }
+            content()
         }
     }
 }
@@ -779,11 +1027,11 @@ fun AboutScreen(
                             color = p.gold,
                         )
                         Text(
-                            text = "• Books Included: Complete Books 1, 2 & 3\n" +
-                                "• Languages: English, العربية (RTL), Español, Français, Deutsch\n" +
-                                "• Story Data & Preservation: thuiop/magium-dev (MIT License)\n" +
-                                "• Save Compatibility: Full LZ-String Base64 save transfer\n" +
-                                "• Modern Android: Edge-to-edge display, adaptive large-screen layout & predictive back",
+                            text = "• Complete Books 1, 2 & 3 with seamless book transitions (zero achievement locks)\n" +
+                                "• 20 Languages (Native English & Français + 18 fast name-protected languages including Arabic & Indian languages)\n" +
+                                "• Eye Protection Filter, Press-and-Hold Magnifying Pill, 10 Themes & 8 Bundled Fonts\n" +
+                                "• Built-in GitHub Releases Updater + Linux & Windows Desktop Editions\n" +
+                                "• Story Data & Preservation: thuiop/magium-dev (MIT License)",
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = p.textSecondary,
                         )

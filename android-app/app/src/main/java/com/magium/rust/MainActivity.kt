@@ -12,8 +12,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,14 +26,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.magium.rust.ui.components.AchievementToastOverlay
 import com.magium.rust.ui.components.ArcaneBubbleDock
 import com.magium.rust.ui.components.ArcaneHeaderBar
 import com.magium.rust.ui.screens.*
 import com.magium.rust.ui.theme.LocalMagiumPalette
 import com.magium.rust.ui.theme.MagiumTheme
+import com.magium.rust.ui.theme.eyeFilterOverlayColor
 import com.magium.rust.ui.theme.paletteById
 import kotlinx.coroutines.delay
 
@@ -43,7 +51,6 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.state.collectAsState()
             val settings = uiState.snapshot?.settings
             val themeId = settings?.theme ?: "obsidian-grimoire"
-            val locale = settings?.locale ?: "en"
             val keepScreenOn = settings?.keepScreenOn ?: false
             val palette = paletteById(themeId)
 
@@ -64,8 +71,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val layoutDir = if (locale == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+            // Always keep Left-to-Right layout across all 20 languages (including Arabic!)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 MagiumTheme(themeId = themeId) {
                     MagiumAppRoot(uiState = uiState, viewModel = viewModel)
                 }
@@ -86,7 +93,6 @@ private fun MagiumAppRoot(
     var showHistorySheet by remember { mutableStateOf(false) }
     var dockExpanded by remember { mutableStateOf(false) }
 
-    // Predictive Back navigation: collapse dock first, then Settings/About -> Menu, else -> Story
     BackHandler(enabled = dockExpanded || uiState.currentTab != MagiumTab.STORY) {
         when {
             dockExpanded -> dockExpanded = false
@@ -96,7 +102,6 @@ private fun MagiumAppRoot(
         }
     }
 
-    // Status & error snackbars
     LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
         val msg = uiState.errorMessage ?: uiState.statusMessage
         if (msg != null) {
@@ -105,7 +110,6 @@ private fun MagiumAppRoot(
         }
     }
 
-    // Auto-dismiss achievement toast queue cleanly
     val activeToast = uiState.toastQueue.firstOrNull()
     LaunchedEffect(activeToast) {
         if (activeToast != null) {
@@ -146,7 +150,6 @@ private fun MagiumAppRoot(
                 uiState.translatedBooks[b.bookNum] ?: b
             }
 
-            // Story header: "Magium" in Serif above, "Book X - Chapter Y" cleanly below
             val headerTitle = when (uiState.currentTab) {
                 MagiumTab.STORY -> "Magium"
                 MagiumTab.STATS -> snap.ui["statsHeaderText"] ?: "Stat Device"
@@ -184,21 +187,58 @@ private fun MagiumAppRoot(
             Scaffold(
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 topBar = {
-                    ArcaneHeaderBar(
-                        title = headerTitle,
-                        subtitle = headerSubtitle,
-                        availablePoints = activeScene.availablePoints,
-                        showStoryActions = uiState.currentTab == MagiumTab.STORY,
-                        hasQuickSave = activeScene.hasQuickSave,
-                        canUndo = activeScene.canUndo,
-                        bookProgressFraction = bookProgress,
-                        onUndo = { viewModel.undoChoice() },
-                        onQuickSave = { viewModel.quickSave() },
-                        onOpenHistory = { showHistorySheet = true },
-                        onOpenQuickReader = { showQuickReaderSheet = true },
-                        onOpenStats = { viewModel.navigate(MagiumTab.STATS) },
-                        onBack = onBack,
-                    )
+                    Column {
+                        ArcaneHeaderBar(
+                            title = headerTitle,
+                            subtitle = headerSubtitle,
+                            availablePoints = activeScene.availablePoints,
+                            showStoryActions = uiState.currentTab == MagiumTab.STORY,
+                            hasQuickSave = activeScene.hasQuickSave,
+                            canUndo = activeScene.canUndo,
+                            bookProgressFraction = bookProgress,
+                            onUndo = { viewModel.undoChoice() },
+                            onQuickSave = { viewModel.quickSave() },
+                            onOpenHistory = { showHistorySheet = true },
+                            onOpenQuickReader = { showQuickReaderSheet = true },
+                            onOpenStats = { viewModel.navigate(MagiumTab.STATS) },
+                            onBack = onBack,
+                        )
+                        // Subtle dismissible update banner when a newer GitHub Release exists
+                        val up = uiState.updateInfo
+                        if (up != null && up.isNewer && !uiState.updateDismissed) {
+                            Surface(
+                                color = p.goldSoft,
+                                border = BorderStroke(0.5.dp, p.gold),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = p.gold, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Magium v${up.latestVersion} available",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                        color = p.gold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { viewModel.downloadAndInstallUpdate(context) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    ) {
+                                        Text("Update", color = p.gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.dismissUpdateBanner() },
+                                        modifier = Modifier.size(22.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = p.textSecondary, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
                 snackbarHost = {
                     SnackbarHost(
@@ -212,7 +252,6 @@ private fun MagiumAppRoot(
                         .fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding()),
                 ) {
-                    // Extra bottom room so scrolling content clears the floating bubble comfortably
                     val bottomPad = PaddingValues(bottom = innerPadding.calculateBottomPadding() + 72.dp)
                     when (uiState.currentTab) {
                         MagiumTab.STORY -> StoryScreen(
@@ -298,19 +337,31 @@ private fun MagiumAppRoot(
                             hasCheckpoint = activeScene.hasCheckpoint,
                             hasQuickSave = activeScene.hasQuickSave,
                             sceneHeader = activeScene.header,
+                            appVersion = viewModel.appVersionName,
+                            updateInfo = uiState.updateInfo,
+                            isCheckingUpdate = uiState.isCheckingUpdate,
+                            updateDownloadProgress = uiState.updateDownloadProgress,
                             bottomContentPadding = bottomPad,
                             onNavigate = { viewModel.navigate(it) },
                             onNewGame = { viewModel.newGame() },
                             onQuickLoad = { viewModel.quickLoad() },
                             onLoadCheckpoint = { viewModel.loadCheckpoint() },
+                            onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                            onDownloadUpdate = { viewModel.downloadAndInstallUpdate(context) },
                         )
                         MagiumTab.SETTINGS -> SettingsScreen(
                             settings = snap.settings,
                             locales = snap.locales,
                             ui = snap.ui,
+                            appVersion = viewModel.appVersionName,
+                            updateInfo = uiState.updateInfo,
+                            isCheckingUpdate = uiState.isCheckingUpdate,
+                            updateDownloadProgress = uiState.updateDownloadProgress,
                             bottomContentPadding = bottomPad,
                             onUpdateSettings = { viewModel.updateSettings(it) },
                             onActivateCheatMode = { viewModel.activateCheatMode() },
+                            onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                            onDownloadUpdate = { viewModel.downloadAndInstallUpdate(context) },
                         )
                         MagiumTab.ABOUT -> AboutScreen(
                             ui = snap.ui,
@@ -318,12 +369,12 @@ private fun MagiumAppRoot(
                         )
                     }
 
-                    // Collapsible Floating Bubble Dock overlaid cleanly at bottom
                     ArcaneBubbleDock(
                         currentTab = uiState.currentTab,
                         availablePoints = activeScene.availablePoints,
                         ui = snap.ui,
                         hapticsEnabled = snap.settings.hapticsEnabled,
+                        batterySaverMode = snap.settings.batterySaverMode,
                         expanded = dockExpanded,
                         onToggleExpanded = { dockExpanded = it },
                         onSelect = { viewModel.navigate(it) },
@@ -338,5 +389,20 @@ private fun MagiumAppRoot(
             toast = activeToast,
             onDismiss = { viewModel.popAchievementToast() },
         )
+
+        // Full-Screen Click-Through Eye Protection Filter Overlay
+        val eyeSettings = snap?.settings
+        if (eyeSettings != null && eyeSettings.eyeFilterEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        eyeFilterOverlayColor(
+                            preset = eyeSettings.eyeFilterPreset,
+                            strength = eyeSettings.eyeFilterStrength,
+                        ),
+                    ),
+            )
+        }
     }
 }

@@ -1,5 +1,11 @@
 # Rust build artifacts
 /target/
+/magium-desktop/target/
+
+# Desktop release binaries (attached as GitHub Release assets)
+/Magium-v*-linux-*
+/Magium-v*-windows-*
+*.exe
 
 # Android / Gradle build outputs
 /android-app/.gradle/

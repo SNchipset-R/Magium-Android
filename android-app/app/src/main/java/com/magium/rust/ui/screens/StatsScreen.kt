@@ -29,23 +29,6 @@ import com.magium.rust.ui.components.StatCheckCallout
 import com.magium.rust.ui.theme.LocalMagiumPalette
 import kotlinx.coroutines.delay
 
-private val STAT_DESCRIPTIONS = mapOf(
-    "strength" to "Raw physical power for lifting boulders, breaking restraints, and overpowering enemies in melee.",
-    "agility" to "Running speed and quick bursts of movement to dodge hazards or close distance fast.",
-    "toughness" to "Endurance and resistance to heavy blows, poison, heat, and magical shockwaves.",
-    "reflexes" to "Split-second reaction time for dodging arrows, spells, and ambush attacks.",
-    "hearing" to "Keen ears for detecting distant footsteps, whispered secrets, and hidden foes.",
-    "perception" to "Sharp eyes for spotting traps, subtle tells, clues, and weaknesses in combat.",
-    "ancient_languages" to "Ability to read ancient runes, inscriptions, and speak with beasts and spirits.",
-    "combat_technique" to "Martial skill with swords, daggers, crossbows, and tactical hand-to-hand fighting.",
-    "premonition" to "A sixth sense warning Barry of imminent danger moments before it strikes.",
-    "bluff" to "Concealing your aura and intentions so powerful mages cannot read you.",
-    "magical_sense" to "Perceiving magical auras, illusions, enchantments, and hidden spells around you.",
-    "aura_hardening" to "Reinforcing your aura against mental intrusion, soul attacks, and aura manipulation.",
-    "magical_power" to "Raw arcane output channeled during Barry's magical awakening.",
-    "magical_knowledge" to "Deep intuitive mastery over complex spellcraft and magical theory.",
-)
-
 @Composable
 fun StatsScreen(
     stats: StatsViewDto,
@@ -60,7 +43,6 @@ fun StatsScreen(
     val haptic = LocalHapticFeedback.current
 
     var pendingDeltas by remember(stats) { mutableStateOf<Map<String, Long>>(emptyMap()) }
-    var infoStat by remember { mutableStateOf<StatEntryDto?>(null) }
     val totalPending = pendingDeltas.values.sum()
     val remainingPoints = (stats.availablePoints - totalPending).coerceAtLeast(0L)
 
@@ -76,26 +58,6 @@ fun StatsScreen(
             }
             easterEggCounter = -1
         }
-    }
-
-    infoStat?.let { st ->
-        AlertDialog(
-            onDismissRequest = { infoStat = null },
-            containerColor = p.surfaceElevated,
-            title = { Text(st.label, color = p.gold, style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Text(
-                    text = STAT_DESCRIPTIONS[st.key] ?: "Increases Barry's aptitude for ${st.label} checks throughout Varathia.",
-                    color = p.textPrimary,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { infoStat = null }) {
-                    Text("Close", color = p.gold)
-                }
-            },
-        )
     }
 
     if (!stats.statsIntroSeen) {
@@ -177,7 +139,6 @@ fun StatsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Arcane Stat Device Core Banner
             item(key = "stat_core_banner") {
                 val displayedPoints = if (easterEggCounter >= 0) {
                     maxOf(easterEggCounter.toLong(), remainingPoints)
@@ -219,7 +180,7 @@ fun StatsScreen(
                                     text = if (stats.maximizedEasterEgg && easterEggCounter >= 0) {
                                         "STAT DEVICE OVERDRIVE"
                                     } else {
-                                        "Max level: ${stats.maxStat} • Tap i for stat lore"
+                                        "Max level: ${stats.maxStat} per stat"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = p.textSecondary,
@@ -237,7 +198,6 @@ fun StatsScreen(
                 }
             }
 
-            // Book 3 Ch 11+ Magical Awakening Stats
             val magicStats = stats.stats.filter { it.category == "magic" }
             if (magicStats.isNotEmpty()) {
                 item(key = "magic_section_title") {
@@ -252,12 +212,10 @@ fun StatsScreen(
                         easterEggCounter = easterEggCounter,
                         onIncrement = {},
                         onDecrement = {},
-                        onInfo = { infoStat = it },
                     )
                 }
             }
 
-            // Core Stats Grid
             val coreStats = stats.stats.filter { it.category != "magic" && it.category != "aura" }
             item(key = "core_section_title") {
                 SectionLabel(title = "CORE ATTRIBUTES", color = p.gold)
@@ -271,11 +229,9 @@ fun StatsScreen(
                     easterEggCounter = easterEggCounter,
                     onIncrement = { incrementStat(it) },
                     onDecrement = { decrementStat(it) },
-                    onInfo = { infoStat = it },
                 )
             }
 
-            // Book 3 Ch 4+ Aura Mastery Stats
             val auraStats = stats.stats.filter { it.category == "aura" }
             if (auraStats.isNotEmpty()) {
                 item(key = "aura_section_title") {
@@ -290,12 +246,10 @@ fun StatsScreen(
                         easterEggCounter = easterEggCounter,
                         onIncrement = { incrementStat(it) },
                         onDecrement = { decrementStat(it) },
-                        onInfo = { infoStat = it },
                     )
                 }
             }
 
-            // Pending Confirmation Controls
             item(key = "confirm_controls") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AnimatedVisibility(visible = totalPending > 0) {
@@ -378,7 +332,6 @@ private fun StatGridRows(
     easterEggCounter: Int,
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
-    onInfo: (StatEntryDto) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(columns).forEach { rowItems ->
@@ -399,7 +352,6 @@ private fun StatGridRows(
                         modifier = Modifier.weight(1f),
                         onIncrement = { if (canSpend) onIncrement(stat.key) },
                         onDecrement = { if (pending > 0) onDecrement(stat.key) },
-                        onInfo = { onInfo(stat) },
                     )
                 }
                 repeat(columns - rowItems.size) {
@@ -420,7 +372,6 @@ private fun StatCard(
     modifier: Modifier = Modifier,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
-    onInfo: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
     val accent = when (stat.category) {
@@ -467,15 +418,11 @@ private fun StatCard(
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )
-                IconButton(
-                    onClick = onInfo,
-                    modifier = Modifier.size(22.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = "Stat Lore",
-                        tint = p.textSecondary.copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp),
+                if (pending > 0) {
+                    Text(
+                        text = "+$pending",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
                     )
                 }
             }
@@ -548,7 +495,6 @@ private fun StatCard(
                 }
             }
 
-            // Segmented Arcane Crystal Level Meter
             if (stat.spendable && stat.maxValue in 1..10) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

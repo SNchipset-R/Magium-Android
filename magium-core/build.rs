@@ -51,24 +51,42 @@ fn main() {
         files.len()
     );
 
-    // Inject additional bundled UI translations (Arabic, Spanish, German)
-    for lang in ["ar", "es", "de"] {
+    // Inject all 18 additional bundled UI translations alongside native en & fr (20 languages total!)
+    let extra_langs: &[(&str, &str)] = &[
+        ("ar", "العربية"),
+        ("hi", "हिन्दी"),
+        ("ta", "தமிழ்"),
+        ("te", "తెలుగు"),
+        ("bn", "বাংলা"),
+        ("mr", "मराठी"),
+        ("ur", "اردو"),
+        ("es", "Español"),
+        ("de", "Deutsch"),
+        ("pt", "Português"),
+        ("ru", "Русский"),
+        ("tr", "Türkçe"),
+        ("id", "Bahasa Indonesia"),
+        ("it", "Italiano"),
+        ("ja", "日本語"),
+        ("ko", "한국어"),
+        ("zh", "中文"),
+        ("pl", "Polski"),
+    ];
+
+    for &(lang, _) in extra_langs {
         let p = extra_locales_dir.join(format!("{lang}_ui.json"));
         let text = fs::read_to_string(&p)
             .unwrap_or_else(|e| panic!("Failed reading {}: {}", p.display(), e));
         files.insert(format!("{lang}/ui.json"), text);
     }
 
-    // Register all 5 supported languages in locales.json
-    let mut locales_map: BTreeMap<String, String> = files
-        .get("locales.json")
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or_default();
+    // Register all 20 supported languages in locales.json
+    let mut locales_map: BTreeMap<String, String> = BTreeMap::new();
     locales_map.insert("en".to_string(), "English".to_string());
-    locales_map.insert("ar".to_string(), "العربية".to_string());
-    locales_map.insert("es".to_string(), "Español".to_string());
-    locales_map.insert("fr".to_string(), "Français".to_string());
-    locales_map.insert("de".to_string(), "Deutsch".to_string());
+    locales_map.insert("fr".to_string(), "Français (Native)".to_string());
+    for &(code, label) in extra_langs {
+        locales_map.insert(code.to_string(), label.to_string());
+    }
     files.insert(
         "locales.json".to_string(),
         serde_json::to_string(&locales_map).expect("Failed serializing locales.json"),

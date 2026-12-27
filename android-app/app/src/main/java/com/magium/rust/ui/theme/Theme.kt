@@ -9,9 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.magium.rust.R
 
 data class MagiumPalette(
     val id: String,
@@ -37,6 +39,45 @@ data class MagiumPalette(
     val magicGold: Color,
     val magicContainer: Color,
 )
+
+data class MagiumFontOption(
+    val id: String,
+    val displayName: String,
+    val family: FontFamily,
+)
+
+val ClassicVeraSerifFont = FontFamily(Font(R.font.classic_vera_serif, FontWeight.Normal))
+val BookSerifFont = FontFamily(Font(R.font.book_serif, FontWeight.Normal))
+val ModernAdwaitaSansFont = FontFamily(Font(R.font.modern_adwaita_sans, FontWeight.Normal))
+val HumanistSansFont = FontFamily(Font(R.font.humanist_sans, FontWeight.Normal))
+val CondensedSansFont = FontFamily(Font(R.font.condensed_sans, FontWeight.Normal))
+val RoundedCleanFont = FontFamily(Font(R.font.rounded_clean, FontWeight.Normal))
+val TypewriterMonoFont = FontFamily(Font(R.font.typewriter_mono, FontWeight.Normal))
+
+val AllMagiumFonts = listOf(
+    MagiumFontOption("serif", "Classic Serif", ClassicVeraSerifFont),
+    MagiumFontOption("book", "Book Serif", BookSerifFont),
+    MagiumFontOption("sans", "Modern Sans", ModernAdwaitaSansFont),
+    MagiumFontOption("humanist", "Humanist", HumanistSansFont),
+    MagiumFontOption("condensed", "Condensed", CondensedSansFont),
+    MagiumFontOption("rounded", "Clean Round", RoundedCleanFont),
+    MagiumFontOption("typewriter", "Typewriter", TypewriterMonoFont),
+    MagiumFontOption("mono", "System Mono", FontFamily.Monospace),
+)
+
+fun resolveFontFamily(id: String): FontFamily =
+    AllMagiumFonts.firstOrNull { it.id == id }?.family ?: ClassicVeraSerifFont
+
+fun eyeFilterOverlayColor(preset: String, strength: Float): Color {
+    val a = strength.coerceIn(0.05f, 0.65f)
+    return when (preset) {
+        "warm" -> Color(0xFFFF9838).copy(alpha = a * 0.65f)
+        "sepia" -> Color(0xFFC48B45).copy(alpha = a * 0.65f)
+        "rose" -> Color(0xFFFF8898).copy(alpha = a * 0.55f)
+        "night-dim" -> Color(0xFF0A0806).copy(alpha = a * 0.85f)
+        else -> Color(0xFFFFA834).copy(alpha = a * 0.60f) // "amber"
+    }
+}
 
 val ObsidianGrimoirePalette = MagiumPalette(
     id = "obsidian-grimoire",
@@ -269,10 +310,10 @@ val MidnightOledPalette = MagiumPalette(
     subtitle = "Pure pitch-black AMOLED",
     isDark = true,
     background = Color(0xFF000000),
-    backgroundAccent = Color(0xFF08090D),
-    surface = Color(0xFF0E1016),
-    surfaceElevated = Color(0xFF171B24),
-    border = Color(0xFF262A36),
+    backgroundAccent = Color(0xFF06070A),
+    surface = Color(0xFF0C0E14),
+    surfaceElevated = Color(0xFF141822),
+    border = Color(0xFF242834),
     borderAccent = Color(0x66E4B85E),
     textPrimary = Color(0xFFECE6DA),
     textSecondary = Color(0xFF96928A),
@@ -304,50 +345,44 @@ val AllMagiumPalettes = listOf(
 fun paletteById(id: String): MagiumPalette =
     AllMagiumPalettes.firstOrNull { it.id == id } ?: ObsidianGrimoirePalette
 
-fun resolveFontFamily(id: String): FontFamily = when (id) {
-    "sans" -> FontFamily.SansSerif
-    "mono" -> FontFamily.Monospace
-    else -> FontFamily.Serif
-}
-
 val LocalMagiumPalette = staticCompositionLocalOf { ObsidianGrimoirePalette }
 
 private val MagiumTypography = Typography(
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = ClassicVeraSerifFont,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
         letterSpacing = 0.2.sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = ClassicVeraSerifFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 19.sp,
         lineHeight = 26.sp,
         letterSpacing = 0.2.sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ModernAdwaitaSansFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = ClassicVeraSerifFont,
         fontWeight = FontWeight.Normal,
         fontSize = 17.sp,
         lineHeight = 28.sp,
         letterSpacing = 0.15.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ModernAdwaitaSansFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ModernAdwaitaSansFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         letterSpacing = 0.4.sp,
