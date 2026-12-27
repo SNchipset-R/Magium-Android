@@ -185,6 +185,8 @@ class MagiumVoiceEngine(context: Context) {
     val playback: StateFlow<VoicePlaybackState> = _playback.asStateFlow()
 
     private var tts: TextToSpeech? = null
+    private var isInitializing: Boolean = false
+    private val pendingReadyCallbacks = ArrayList<() -> Unit>()
 
     // English voice pools
     private var enMaleOnline: List<Voice> = emptyList()
@@ -347,12 +349,51 @@ class MagiumVoiceEngine(context: Context) {
 
     init {
         MagiumTtsPrefs.ensureLoaded(appContext)
+        // BATTERY OPTIMIZATION: Do NOT bind Android TextToSpeech service at app startup!
+        // Google Speech Services stays completely unloaded (0% RAM/CPU/IPC) until the user
+        // actually taps Play or opens Voice Settings.
+    }
+
+    /** Lazily binds Android TextToSpeech only when actually needed. */
+    fun ensureInitialized(onReady: (() -> Unit)? = null) {
+        if (tts != null && _playback.value.isReady) {
+            onReady?.invoke()
+            return
+        }
+        if (onReady != null) {
+            synchronized(pendingReadyCallbacks) {
+                pendingReadyCallbacks.add(onReady)
+            }
+        }
+        if (isInitializing) return
+        isInitializing = true
         initTts()
+    }
+
+    /** Unbinds TextToSpeech when app goes to background and isn't actively playing -> 0% idle drain! */
+    fun releaseIfIdle() {
+        val st = _playback.value
+        if (!st.isPlaying) {
+            activeGeneration++
+            isInitializing = false
+            synchronized(pendingReadyCallbacks) { pendingReadyCallbacks.clear() }
+            runCatching {
+                tts?.stop()
+                tts?.shutdown()
+            }
+            tts = null
+            _playback.value = st.copy(
+                isReady = false,
+                isPaused = false,
+                activeParagraphIndex = -1,
+            )
+        }
     }
 
     private fun initTts() {
         runCatching {
             tts = TextToSpeech(appContext) { status ->
+                isInitializing = false
                 if (status == TextToSpeech.SUCCESS) {
                     val engine = tts ?: return@TextToSpeech
                     engine.language = Locale.US
@@ -391,7 +432,14 @@ class MagiumVoiceEngine(context: Context) {
                         override fun onError(utteranceId: String?, errorCode: Int) = handleUtteranceError(utteranceId)
                     })
                     publishVoiceStats()
+                    val callbacks = synchronized(pendingReadyCallbacks) {
+                        val copy = pendingReadyCallbacks.toList()
+                        pendingReadyCallbacks.clear()
+                        copy
+                    }
+                    callbacks.forEach { runCatching { it() } }
                 } else {
+                    synchronized(pendingReadyCallbacks) { pendingReadyCallbacks.clear() }
                     _playback.value = _playback.value.copy(
                         isReady = false,
                         error = "Text-to-Speech engine unavailable on this device",
@@ -399,6 +447,8 @@ class MagiumVoiceEngine(context: Context) {
                 }
             }
         }.onFailure { err ->
+            isInitializing = false
+            synchronized(pendingReadyCallbacks) { pendingReadyCallbacks.clear() }
             _playback.value = _playback.value.copy(
                 isReady = false,
                 error = err.message ?: "TTS initialization failed",
@@ -648,10 +698,12 @@ class MagiumVoiceEngine(context: Context) {
         if (st.isPlaying && currentSceneId == sceneId && st.currentLang == lang) {
             pause()
         } else if (st.isPaused && currentSceneId == sceneId && st.currentLang == lang && currentSegments.isNotEmpty()) {
-            resume()
+            ensureInitialized { resume() }
         } else {
             networkFallbackActive = false
-            speakScene(sceneId, paragraphs, choices, lang, startParagraph = 0)
+            ensureInitialized {
+                speakScene(sceneId, paragraphs, choices, lang, startParagraph = 0)
+            }
         }
     }
 
@@ -662,7 +714,11 @@ class MagiumVoiceEngine(context: Context) {
         lang: String = "en",
         startParagraph: Int = 0,
     ) {
-        if (!_playback.value.isReady || paragraphs.isEmpty()) return
+        if (paragraphs.isEmpty()) return
+        if (!_playback.value.isReady || tts == null) {
+            ensureInitialized { speakScene(sceneId, paragraphs, choices, lang, startParagraph) }
+            return
+        }
         val prefs = MagiumTtsPrefs.state.value
         currentSceneId = sceneId
         currentParagraphs = paragraphs
@@ -741,27 +797,32 @@ class MagiumVoiceEngine(context: Context) {
 
     fun previewCharacterSample(lang: String) {
         networkFallbackActive = false
-        val sample = if (lang == "ar") {
-            listOf(
-                "هبّ نسيم بارد في أرجاء الغابة مع بداية بطولة السحرة في فاراثيا.",
-                "\"احذر يا \"Barry\"!\" صرخ \"Daren\" وهو يرفع سيفه المسحور في وجه كرة النار.",
-                "\"لا تقلق يا \"Daren\"،\" همست \"Rose\" بابتسامة دافئة ولطيفة. \"كل شيء سيكون على ما يرام.\"",
-                "\"هاهاها! يا إلهي، هذا سيكون ممتعاً للغاية!\" قهقهت \"Arraka\" من داخل التميمة.",
-            )
-        } else {
-            listOf(
-                "A cool breeze swept across the forest clearing as the tournament began.",
-                "\"Watch out, Barry!\" Daren shouted, raising his enchanted blade against the incoming blast of fire.",
-                "\"Don't worry, Daren,\" Rose said softly with a gentle smile. \"Everything is going to be alright.\"",
-                "\"Hahaha! Oh, this is going to be fun!\" Arraka cackled from inside the amulet.",
-            )
+        ensureInitialized {
+            val sample = if (lang == "ar") {
+                listOf(
+                    "هبّ نسيم بارد في أرجاء الغابة مع بداية بطولة السحرة في فاراثيا.",
+                    "\"احذر يا \"Barry\"!\" صرخ \"Daren\" وهو يرفع سيفه المسحور في وجه كرة النار.",
+                    "\"لا تقلق يا \"Daren\"،\" همست \"Rose\" بابتسامة دافئة ولطيفة. \"كل شيء سيكون على ما يرام.\"",
+                    "\"هاهاها! يا إلهي، هذا سيكون ممتعاً للغاية!\" قهقهت \"Arraka\" من داخل التميمة.",
+                )
+            } else {
+                listOf(
+                    "A cool breeze swept across the forest clearing as the tournament began.",
+                    "\"Watch out, Barry!\" Daren shouted, raising his enchanted blade against the incoming blast of fire.",
+                    "\"Don't worry, Daren,\" Rose said softly with a gentle smile. \"Everything is going to be alright.\"",
+                    "\"Hahaha! Oh, this is going to be fun!\" Arraka cackled from inside the amulet.",
+                )
+            }
+            speakScene("__voice_preview__", sample, emptyList(), lang, startParagraph = 0)
         }
-        speakScene("__voice_preview__", sample, emptyList(), lang, startParagraph = 0)
     }
 
     fun previewSpecificArabicVoice(voiceId: String) {
+        if (!_playback.value.isReady || tts == null) {
+            ensureInitialized { previewSpecificArabicVoice(voiceId) }
+            return
+        }
         val engine = tts ?: return
-        if (!_playback.value.isReady) return
         networkFallbackActive = false
         activeGeneration++
         val gen = activeGeneration

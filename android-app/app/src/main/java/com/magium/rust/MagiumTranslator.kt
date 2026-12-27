@@ -28,6 +28,9 @@ import java.util.concurrent.ConcurrentHashMap
 class MagiumTranslator(private val filesDir: File) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val caches = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
+    private val dirtyLangs = ConcurrentHashMap.newKeySet<String>()
+    private val lastPersistMs = ConcurrentHashMap<String, Long>()
+    private val persistIntervalMs = 15_000L
 
     private data class NameToken(
         val original: String,
@@ -222,12 +225,26 @@ class MagiumTranslator(private val filesDir: File) {
         }
     }
 
-    private fun persistCache(lang: String, map: Map<String, String>) {
+    private fun persistCacheIfDue(lang: String, force: Boolean = false) {
+        if (!force && !dirtyLangs.contains(lang)) return
+        val now = System.currentTimeMillis()
+        val prev = lastPersistMs[lang] ?: 0L
+        if (!force && now - prev < persistIntervalMs) return
+        val map = caches[lang] ?: return
+        dirtyLangs.remove(lang)
+        lastPersistMs[lang] = now
         runCatching {
             val file = File(filesDir, "translations_v3_$lang.json")
             val tmp = File(filesDir, "translations_v3_$lang.json.tmp")
-            tmp.writeText(json.encodeToString(map))
+            tmp.writeText(json.encodeToString(HashMap(map)))
             tmp.renameTo(file)
+        }
+    }
+
+    /** Flush any pending translation cache writes (called cleanly on app background / ON_STOP). */
+    fun flushCaches() {
+        for (lang in dirtyLangs.toList()) {
+            persistCacheIfDue(lang, force = true)
         }
     }
 
@@ -366,7 +383,8 @@ class MagiumTranslator(private val filesDir: File) {
             }
 
             if (dirty) {
-                persistCache(lang, HashMap(cache))
+                dirtyLangs.add(lang)
+                persistCacheIfDue(lang, force = false)
             }
             result
         }

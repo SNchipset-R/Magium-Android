@@ -38,6 +38,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -165,67 +168,32 @@ fun StoryScreen(
 
     var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    // focusPos = exact word/point being magnified (reaches ALL the way from left edge 0 to right edge!)
-    var alwaysOnFocusPos by remember { mutableStateOf<Offset?>(null) }
+    var isAppResumed by remember { mutableStateOf(true) }
 
-    val alwaysOnActive = settings.magnifierEnabled &&
+    // Automatically dismiss hardware Magnifier when app goes to background or screen locks (0% background GPU drain)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, magnifier) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                isAppResumed = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching { magnifier?.dismiss() }
+                }
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                isAppResumed = true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    val alwaysOnActive = isAppResumed &&
+        settings.magnifierEnabled &&
         pillPrefs.alwaysOn &&
         magnifier != null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
         !showQuickReaderSheet &&
         !showHistorySheet
-
-    // Helper: compute displayed pill window center (clamped safely on-screen) from unconstrained focusPos
-    fun computeLensDisplayCenter(focus: Offset, size: IntSize): Offset {
-        val wPx = with(density) { magWidthDp.toPx() }
-        val hPx = with(density) { magHeightDp.toPx() }
-        val gapPx = with(density) { 26.dp.toPx() }
-        val minMagX = (wPx / 2f + 6f).coerceAtMost(size.width / 2f)
-        val maxMagX = (size.width - wPx / 2f - 6f).coerceAtLeast(minMagX)
-        val magX = focus.x.coerceIn(minMagX, maxMagX)
-
-        // Float pill cleanly ABOVE the focus point so you can see the text & edges unobstructed;
-        // automatically flip BELOW only when reading lines right at the very top of the screen!
-        val aboveY = focus.y - hPx / 2f - gapPx
-        val minMagY = hPx / 2f + 6f
-        val maxMagY = (size.height - hPx / 2f - 76f).coerceAtLeast(minMagY)
-        val magY = if (aboveY >= minMagY) {
-            aboveY.coerceIn(minMagY, maxMagY)
-        } else {
-            (focus.y + hPx / 2f + gapPx).coerceIn(minMagY, maxMagY)
-        }
-        return Offset(magX, magY)
-    }
-
-    // Initialize & maintain Always-On Draggable Magnifier (decoupled sourceX vs displayX -> 100% edge reach!)
-    LaunchedEffect(alwaysOnActive, containerSize, containerRootOffset, alwaysOnFocusPos, magnifier) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || magnifier == null) return@LaunchedEffect
-        if (!alwaysOnActive) {
-            if (pillPrefs.alwaysOn) {
-                runCatching { magnifier.dismiss() }
-            }
-            return@LaunchedEffect
-        }
-        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
-        val focus = alwaysOnFocusPos ?: Offset(
-            x = containerSize.width / 2f,
-            y = (containerSize.height * 0.42f).coerceIn(80f, (containerSize.height - 120f).coerceAtLeast(80f)),
-        ).also { alwaysOnFocusPos = it }
-        val displayCenter = computeLensDisplayCenter(focus, containerSize)
-
-        // Source center reaches ALL the way to the very left (0) and very right (width) edges!
-        val srcX = (containerRootOffset.x + focus.x).coerceIn(
-            containerRootOffset.x + 2f,
-            containerRootOffset.x + containerSize.width - 2f,
-        )
-        val srcY = (containerRootOffset.y + focus.y).coerceIn(
-            containerRootOffset.y + 4f,
-            containerRootOffset.y + containerSize.height - 4f,
-        )
-        val dstX = containerRootOffset.x + displayCenter.x
-        val dstY = containerRootOffset.y + displayCenter.y
-        runCatching { magnifier.show(srcX, srcY, dstX, dstY) }
-    }
 
     if (showQuickReaderSheet) {
         ModalBottomSheet(
@@ -271,115 +239,119 @@ fun StoryScreen(
     }
 
     val paragraphGap = (14f * settings.paragraphSpacing).dp
+    val listState = rememberLazyListState()
+    LaunchedEffect(scrollToken) {
+        listState.scrollToItem(0)
+    }
 
-    AnimatedContent(
-        targetState = scene to scrollToken,
-        transitionSpec = {
-            if (settings.batterySaverMode) {
-                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-            } else {
-                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(120))
-            }
-        },
-        label = "SceneTransition",
-    ) { (currentScene, token) ->
-        val listState = rememberLazyListState()
-        LaunchedEffect(token) {
-            listState.scrollToItem(0)
-        }
-
-        // Gently keep the currently spoken paragraph visible during TTS narration
-        LaunchedEffect(activeSpokenParagraph, currentScene.id) {
-            if (activeSpokenParagraph >= 0) {
-                val baseOffset = 1 + (if (currentScene.checkpointReached) 1 else 0) + currentScene.statChecks.size
-                val targetItem = baseOffset + activeSpokenParagraph
-                val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
-                if (targetItem !in visible) {
-                    runCatching { listState.animateScrollToItem(targetItem) }
-                }
+    // Gently keep the currently spoken paragraph visible during TTS narration
+    LaunchedEffect(activeSpokenParagraph, scene.id) {
+        if (activeSpokenParagraph >= 0) {
+            val baseOffset = 1 + (if (scene.checkpointReached) 1 else 0) + scene.statChecks.size
+            val targetItem = baseOffset + activeSpokenParagraph
+            val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+            if (targetItem !in visible) {
+                runCatching { listState.animateScrollToItem(targetItem) }
             }
         }
+    }
 
-        // Live-refresh the Always-On Magnifier whenever the user scrolls or content updates!
-        LaunchedEffect(listState, alwaysOnActive, magnifier, currentScene.id, isTranslating, activeSpokenParagraph) {
-            if (!alwaysOnActive || magnifier == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@LaunchedEffect
-            runCatching { magnifier.update() }
-            snapshotFlow {
-                Triple(
-                    listState.firstVisibleItemIndex,
-                    listState.firstVisibleItemScrollOffset,
-                    listState.isScrollInProgress,
-                )
-            }.collect {
+    // Battery-friendly throttled refresh of Always-On Magnifier (~20fps while scrolling + 1 crisp final frame)
+    // Cuts GPU PixelCopy readbacks by ~85% on 120Hz displays!
+    LaunchedEffect(listState, alwaysOnActive, magnifier, scene.id, isTranslating, activeSpokenParagraph) {
+        if (!alwaysOnActive || magnifier == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@LaunchedEffect
+        runCatching { magnifier.update() }
+        var lastUpdateMs = 0L
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                listState.isScrollInProgress,
+            )
+        }.collect { (_, _, scrolling) ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!scrolling || now - lastUpdateMs >= 48L) {
+                lastUpdateMs = now
                 runCatching { magnifier.update() }
             }
         }
+    }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { coords ->
-                    containerRootOffset = coords.positionInRoot()
-                    containerSize = coords.size
-                }
-                .pointerInput(
-                    magnifier,
-                    settings.magnifierEnabled,
-                    pillPrefs.alwaysOn,
-                    settings.magnifierDelayMs,
-                    settings.hapticsEnabled,
-                ) {
-                    // Press-and-hold magnifier runs only when Always-On draggable mode is OFF
-                    if (magnifier == null || pillPrefs.alwaysOn || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@pointerInput
-                    val moveSlopPx = 22f
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        var currentPos = down.position
-                        var active = false
-                        var movedTooMuch = false
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val nextRoot = coords.positionInRoot()
+                val nextSize = coords.size
+                if (containerRootOffset != nextRoot) containerRootOffset = nextRoot
+                if (containerSize != nextSize) containerSize = nextSize
+            }
+            .pointerInput(
+                magnifier,
+                settings.magnifierEnabled,
+                pillPrefs.alwaysOn,
+                settings.magnifierDelayMs,
+                settings.hapticsEnabled,
+            ) {
+                // Press-and-hold magnifier runs only when Always-On draggable mode is OFF
+                if (magnifier == null || pillPrefs.alwaysOn || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@pointerInput
+                val moveSlopPx = 22f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var currentPos = down.position
+                    var active = false
+                    var movedTooMuch = false
+                    var lastShowMs = 0L
 
-                        val holdJob = scope.launch {
-                            delay(settings.magnifierDelayMs.toLong().coerceIn(250L, 1200L))
-                            if (!movedTooMuch) {
-                                active = true
-                                if (settings.hapticsEnabled) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                                magnifier.show(
-                                    containerRootOffset.x + currentPos.x,
-                                    containerRootOffset.y + currentPos.y,
-                                )
+                    val holdJob = scope.launch {
+                        delay(settings.magnifierDelayMs.toLong().coerceIn(250L, 1200L))
+                        if (!movedTooMuch) {
+                            active = true
+                            if (settings.hapticsEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
+                            lastShowMs = android.os.SystemClock.uptimeMillis()
+                            magnifier.show(
+                                containerRootOffset.x + currentPos.x,
+                                containerRootOffset.y + currentPos.y,
+                            )
                         }
+                    }
 
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null || !change.pressed) break
-                                currentPos = change.position
-                                if (!active) {
-                                    if ((currentPos - down.position).getDistance() > moveSlopPx) {
-                                        movedTooMuch = true
-                                        holdJob.cancel()
-                                    }
-                                } else {
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) break
+                            currentPos = change.position
+                            if (!active) {
+                                if ((currentPos - down.position).getDistance() > moveSlopPx) {
+                                    movedTooMuch = true
+                                    holdJob.cancel()
+                                }
+                            } else {
+                                // Throttle GPU PixelCopy to ~30fps during finger drag
+                                val now = android.os.SystemClock.uptimeMillis()
+                                if (now - lastShowMs >= 32L) {
+                                    lastShowMs = now
                                     magnifier.show(
                                         containerRootOffset.x + currentPos.x,
                                         containerRootOffset.y + currentPos.y,
                                     )
                                 }
                             }
-                        } finally {
-                            holdJob.cancel()
-                            if (active) {
-                                magnifier.dismiss()
-                            }
+                        }
+                    } finally {
+                        holdJob.cancel()
+                        if (active) {
+                            magnifier.dismiss()
                         }
                     }
-                },
-            contentAlignment = Alignment.TopCenter,
-        ) {
+                }
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val currentScene = scene
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -489,120 +461,193 @@ fun StoryScreen(
                 }
             }
 
-            // Always-On Draggable Magnifier with FULL left-to-right edge reach!
-            // - The floating pill window stays comfortably inside the screen above the reading point.
-            // - The aim pointer & compact drag puck travel all the way from the very left edge (x = 4dp)
-            //   to the very right edge (width - 4dp) so you can inspect EVERY word on every line!
-            // - You can drag EITHER the pill itself OR the ergonomic puck below the reading point.
-            val currentFocus = alwaysOnFocusPos
-            if (alwaysOnActive && currentFocus != null && containerSize.width > 0 && containerSize.height > 0) {
-                val wPx = with(density) { magWidthDp.toPx() }
-                val hPx = with(density) { magHeightDp.toPx() }
-                val displayCenter = computeLensDisplayCenter(currentFocus, containerSize)
-                val puckWidthDp = 78.dp
-                val puckHeightDp = 26.dp
+            // Isolated Always-On Draggable Magnifier Layer:
+            // Dragging updates ONLY this tiny child composable — ZERO recomposition of LazyColumn or story text!
+            AlwaysOnMagnifierLayer(
+                active = alwaysOnActive,
+                magnifier = magnifier,
+                magWidthDp = magWidthDp,
+                magHeightDp = magHeightDp,
+                containerRootOffset = containerRootOffset,
+                containerSize = containerSize,
+                onClose = { MagiumPillPrefs.update(context) { it.copy(alwaysOn = false) } },
+            )
+        }
+    }
 
-                fun applyDrag(dragAmount: Offset) {
-                    val prev = alwaysOnFocusPos ?: currentFocus
-                    val edgePad = with(density) { 4.dp.toPx() }
-                    val minX = edgePad
-                    val maxX = (containerSize.width - edgePad).coerceAtLeast(minX)
-                    val minY = with(density) { 18.dp.toPx() }
-                    val maxY = (containerSize.height - with(density) { 96.dp.toPx() }).coerceAtLeast(minY)
-                    alwaysOnFocusPos = Offset(
-                        x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
-                        y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
-                    )
-                }
+@Composable
+private fun BoxScope.AlwaysOnMagnifierLayer(
+    active: Boolean,
+    magnifier: Magnifier?,
+    magWidthDp: androidx.compose.ui.unit.Dp,
+    magHeightDp: androidx.compose.ui.unit.Dp,
+    containerRootOffset: Offset,
+    containerSize: IntSize,
+    onClose: () -> Unit,
+) {
+    val p = LocalMagiumPalette.current
+    val density = LocalDensity.current
+    var focusPos by remember { mutableStateOf<Offset?>(null) }
+    var lastShowMs by remember { mutableLongStateOf(0L) }
 
-                // 1) Transparent drag zone directly over the floating pill window
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            IntOffset(
-                                x = (displayCenter.x - wPx / 2f).roundToInt(),
-                                y = (displayCenter.y - hPx / 2f).roundToInt(),
-                            )
-                        }
-                        .size(magWidthDp, magHeightDp)
-                        .pointerInput(containerSize, magWidthDp, magHeightDp) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                applyDrag(dragAmount)
-                            }
-                        },
+    fun computeLensDisplayCenter(focus: Offset, size: IntSize): Offset {
+        val wPx = with(density) { magWidthDp.toPx() }
+        val hPx = with(density) { magHeightDp.toPx() }
+        val gapPx = with(density) { 26.dp.toPx() }
+        val minMagX = (wPx / 2f + 6f).coerceAtMost(size.width / 2f)
+        val maxMagX = (size.width - wPx / 2f - 6f).coerceAtLeast(minMagX)
+        val magX = focus.x.coerceIn(minMagX, maxMagX)
+
+        val aboveY = focus.y - hPx / 2f - gapPx
+        val minMagY = hPx / 2f + 6f
+        val maxMagY = (size.height - hPx / 2f - 76f).coerceAtLeast(minMagY)
+        val magY = if (aboveY >= minMagY) {
+            aboveY.coerceIn(minMagY, maxMagY)
+        } else {
+            (focus.y + hPx / 2f + gapPx).coerceIn(minMagY, maxMagY)
+        }
+        return Offset(magX, magY)
+    }
+
+    // Push throttled (~30fps) updates to hardware Magnifier without recomposing StoryScreen!
+    LaunchedEffect(active, containerSize, containerRootOffset, focusPos, magnifier) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || magnifier == null) return@LaunchedEffect
+        if (!active) {
+            runCatching { magnifier.dismiss() }
+            return@LaunchedEffect
+        }
+        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
+        val focus = focusPos ?: Offset(
+            x = containerSize.width / 2f,
+            y = (containerSize.height * 0.42f).coerceIn(80f, (containerSize.height - 120f).coerceAtLeast(80f)),
+        ).also { focusPos = it }
+
+        val now = android.os.SystemClock.uptimeMillis()
+        val wait = 30L - (now - lastShowMs)
+        if (wait > 0L) delay(wait)
+        lastShowMs = android.os.SystemClock.uptimeMillis()
+
+        val displayCenter = computeLensDisplayCenter(focus, containerSize)
+        val srcX = (containerRootOffset.x + focus.x).coerceIn(
+            containerRootOffset.x + 2f,
+            containerRootOffset.x + containerSize.width - 2f,
+        )
+        val srcY = (containerRootOffset.y + focus.y).coerceIn(
+            containerRootOffset.y + 4f,
+            containerRootOffset.y + containerSize.height - 4f,
+        )
+        runCatching {
+            magnifier.show(
+                srcX,
+                srcY,
+                containerRootOffset.x + displayCenter.x,
+                containerRootOffset.y + displayCenter.y,
+            )
+        }
+    }
+
+    val currentFocus = focusPos
+    if (!active || currentFocus == null || containerSize.width <= 0 || containerSize.height <= 0) return
+
+    val wPx = with(density) { magWidthDp.toPx() }
+    val hPx = with(density) { magHeightDp.toPx() }
+    val displayCenter = computeLensDisplayCenter(currentFocus, containerSize)
+    val puckWidthDp = 78.dp
+    val puckHeightDp = 26.dp
+
+    fun applyDrag(dragAmount: Offset) {
+        val prev = focusPos ?: currentFocus
+        val edgePad = with(density) { 4.dp.toPx() }
+        val minX = edgePad
+        val maxX = (containerSize.width - edgePad).coerceAtLeast(minX)
+        val minY = with(density) { 18.dp.toPx() }
+        val maxY = (containerSize.height - with(density) { 96.dp.toPx() }).coerceAtLeast(minY)
+        focusPos = Offset(
+            x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
+            y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                IntOffset(
+                    x = (displayCenter.x - wPx / 2f).roundToInt(),
+                    y = (displayCenter.y - hPx / 2f).roundToInt(),
                 )
-
-                // 2) Tiny unobtrusive golden focus tick right below the exact word being magnified
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            IntOffset(
-                                x = (currentFocus.x - with(density) { 5.dp.toPx() }).roundToInt(),
-                                y = (currentFocus.y + with(density) { 10.dp.toPx() }).roundToInt(),
-                            )
-                        }
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(p.gold.copy(alpha = 0.22f))
-                        .border(1.4.dp, p.gold.copy(alpha = 0.9f), CircleShape),
-                )
-
-                // 3) Slim Arcane Drag Puck tucked beneath the aim point (clamped inside screen edges)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = p.surfaceElevated.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, p.gold.copy(alpha = 0.85f)),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            val puckWPx = with(density) { puckWidthDp.toPx() }
-                            val puckHPx = with(density) { puckHeightDp.toPx() }
-                            val px = (currentFocus.x - puckWPx / 2f)
-                                .coerceIn(6f, (containerSize.width - puckWPx - 6f).coerceAtLeast(6f))
-                            val py = (currentFocus.y + with(density) { 24.dp.toPx() })
-                                .coerceIn(6f, (containerSize.height - puckHPx - 76f).coerceAtLeast(6f))
-                            IntOffset(px.roundToInt(), py.roundToInt())
-                        }
-                        .size(puckWidthDp, puckHeightDp)
-                        .pointerInput(containerSize, magWidthDp, magHeightDp) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                applyDrag(dragAmount)
-                            }
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenWith,
-                            contentDescription = "Drag magnifier",
-                            tint = p.gold,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        IconButton(
-                            onClick = {
-                                MagiumPillPrefs.update(context) { it.copy(alwaysOn = false) }
-                            },
-                            modifier = Modifier.size(20.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close always-on magnifier",
-                                tint = p.textSecondary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
+            }
+            .size(magWidthDp, magHeightDp)
+            .pointerInput(containerSize, magWidthDp, magHeightDp) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    applyDrag(dragAmount)
                 }
+            },
+    )
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                IntOffset(
+                    x = (currentFocus.x - with(density) { 5.dp.toPx() }).roundToInt(),
+                    y = (currentFocus.y + with(density) { 10.dp.toPx() }).roundToInt(),
+                )
+            }
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(p.gold.copy(alpha = 0.22f))
+            .border(1.4.dp, p.gold.copy(alpha = 0.9f), CircleShape),
+    )
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = p.surfaceElevated.copy(alpha = 0.95f),
+        border = BorderStroke(1.dp, p.gold.copy(alpha = 0.85f)),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset {
+                val puckWPx = with(density) { puckWidthDp.toPx() }
+                val puckHPx = with(density) { puckHeightDp.toPx() }
+                val px = (currentFocus.x - puckWPx / 2f)
+                    .coerceIn(6f, (containerSize.width - puckWPx - 6f).coerceAtLeast(6f))
+                val py = (currentFocus.y + with(density) { 24.dp.toPx() })
+                    .coerceIn(6f, (containerSize.height - puckHPx - 76f).coerceAtLeast(6f))
+                IntOffset(px.roundToInt(), py.roundToInt())
+            }
+            .size(puckWidthDp, puckHeightDp)
+            .pointerInput(containerSize, magWidthDp, magHeightDp) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    applyDrag(dragAmount)
+                }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.OpenWith,
+                contentDescription = "Drag magnifier",
+                tint = p.gold,
+                modifier = Modifier.size(15.dp),
+            )
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(20.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close always-on magnifier",
+                    tint = p.textSecondary,
+                    modifier = Modifier.size(13.dp),
+                )
             }
         }
     }

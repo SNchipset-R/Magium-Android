@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,7 +53,14 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
     init {
         val dir = application.filesDir.absolutePath
         runBridge { MagiumBridge.nativeInit(dir) }
-        checkForUpdates(silent = true)
+        // BATTERY OPTIMIZATION: Check GitHub Releases silently at most once every 12 hours
+        // instead of waking the modem on every app launch!
+        val sp = application.getSharedPreferences("magium_updater_prefs", Context.MODE_PRIVATE)
+        val lastCheck = sp.getLong("last_silent_check_ms", 0L)
+        if (System.currentTimeMillis() - lastCheck > 12L * 60L * 60L * 1000L) {
+            sp.edit().putLong("last_silent_check_ms", System.currentTimeMillis()).apply()
+            checkForUpdates(silent = true)
+        }
     }
 
     private fun maybeTranslateCurrentScene(snap: FullUiSnapshotDto) {
@@ -90,24 +98,23 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun launchNextScenesPrefetch(scene: SceneViewDto, locale: String) {
-        val targets = scene.choices
+        // BATTERY OPTIMIZATION: Only prefetch the primary next scene after a 1.4s reading delay
+        // so rapid tapping/skipping never triggers wasted HTTP radio bursts!
+        val targetId = scene.choices
             .map { it.target }
-            .filter { it.isNotBlank() && it != scene.id }
-            .distinct()
-            .take(3)
-        if (targets.isEmpty()) return
+            .firstOrNull { it.isNotBlank() && it != scene.id }
+            ?: return
 
         prefetchJob = viewModelScope.launch(Dispatchers.IO) {
-            val allNextTexts = LinkedHashSet<String>()
-            for (targetId in targets) {
-                runCatching {
-                    val raw = MagiumBridge.nativeGetScenePrefetchTexts(targetId)
-                    val env = MagiumBridge.json.decodeFromString<JniEnvelope<List<String>>>(raw)
-                    env.data?.forEach { if (it.isNotBlank()) allNextTexts.add(it) }
-                }
+            delay(1400L)
+            val nextTexts = LinkedHashSet<String>()
+            runCatching {
+                val raw = MagiumBridge.nativeGetScenePrefetchTexts(targetId)
+                val env = MagiumBridge.json.decodeFromString<JniEnvelope<List<String>>>(raw)
+                env.data?.forEach { if (it.isNotBlank()) nextTexts.add(it) }
             }
-            if (allNextTexts.isNotEmpty()) {
-                translator.prefetchTexts(allNextTexts.toList(), locale)
+            if (nextTexts.isNotEmpty()) {
+                translator.prefetchTexts(nextTexts.toList(), locale)
             }
         }
     }
@@ -432,6 +439,16 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun previewArabicVoice(voiceId: String) = voiceEngine.previewSpecificArabicVoice(voiceId)
     fun refreshNarratorVoice() = voiceEngine.refreshVoicePrefs()
+    fun ensureVoiceCatalogLoaded() = voiceEngine.ensureInitialized()
+
+    /** Called on Activity ON_STOP: flushes dirty translation cache & unbinds idle TTS daemon! */
+    fun onAppBackgrounded() {
+        prefetchJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            translator.flushCaches()
+        }
+        voiceEngine.releaseIfIdle()
+    }
 
     fun clearStatus() {
         _state.value = _state.value.copy(statusMessage = null, errorMessage = null)
@@ -439,6 +456,7 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        translator.flushCaches()
         voiceEngine.shutdown()
     }
 }

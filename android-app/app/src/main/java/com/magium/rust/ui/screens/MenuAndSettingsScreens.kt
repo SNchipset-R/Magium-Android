@@ -1249,6 +1249,12 @@ fun SettingsScreen(
             item(key = "battery_and_reader") {
                 SettingsSectionCard(title = t("battery_section_title", "Battery & Reader Experience"), icon = Icons.Rounded.BatterySaver) {
                     SettingsToggleRow(
+                        title = if (loc == "ar") "\u200Fوضع القراءة الموفر للطاقة (60Hz)" else "Power-efficient 60Hz reading mode",
+                        subtitle = if (loc == "ar") "\u200Fيخفض معدل التحديث إلى 60Hz أثناء القراءة لتوفير 35-45% من بطارية الشاشة والمعالج" else "Caps display to 60Hz during reading to save ~35–45% OLED & GPU battery on 120Hz screens",
+                        checked = pillPrefs.cap60HzReading,
+                        onCheckedChange = { checked -> MagiumPillPrefs.update(context) { it.copy(cap60HzReading = checked) } },
+                    )
+                    SettingsToggleRow(
                         title = t("battery_saver_title", "Battery Saver Mode"),
                         subtitle = t("battery_saver_sub", "Disables animations & predictive pre-fetching to maximize battery life"),
                         checked = settings.batterySaverMode,

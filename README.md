@@ -10,9 +10,9 @@ A modern native rebuild of the beloved interactive fiction RPG **Magium** (Books
 ## Downloads
 
 Grab the latest builds directly from **[GitHub Releases](https://github.com/SNchipset-R/Magium-Android/releases/latest)**:
-- **Android**: `Magium-v2.3.0-android-universal.apk` (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
-- **Linux (x86_64)**: `Magium-v2.3.0-linux-x86_64` (`chmod +x` and run)
-- **Windows (x86_64)**: `Magium-v2.3.0-windows-x86_64.exe`
+- **Android**: `Magium-v2.3.1-android-universal.apk` (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
+- **Linux (x86_64)**: `Magium-v2.3.1-linux-x86_64` (`chmod +x` and run)
+- **Windows (x86_64)**: `Magium-v2.3.1-windows-x86_64.exe`
 
 ---
 
