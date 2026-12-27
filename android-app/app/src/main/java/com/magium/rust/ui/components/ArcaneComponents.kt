@@ -52,6 +52,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -628,18 +629,24 @@ fun IlluminatedParagraph(
     fontFamilyId: String,
     justifyText: Boolean,
     dropCapEnabled: Boolean,
+    isRtlText: Boolean = false,
 ) {
     val p = LocalMagiumPalette.current
     val fontFamily = resolveFontFamily(fontFamilyId)
     val baseSize = (17.5f * fontScale).sp
     val lineHeight = (29.0f * fontScale * lineHeightScale).sp
-    val alignment = if (justifyText) TextAlign.Justify else TextAlign.Start
+    val alignment = when {
+        justifyText -> TextAlign.Justify
+        isRtlText -> TextAlign.Right
+        else -> TextAlign.Start
+    }
+    val direction = if (isRtlText) TextDirection.Rtl else TextDirection.Ltr
 
     val firstChar = text.firstOrNull()
     val isAsciiLetter = firstChar != null && firstChar in 'A'..'Z'
-    val useDropCap = dropCapEnabled && isOpeningParagraph && isAsciiLetter && text.length > 40
+    val useDropCap = !isRtlText && dropCapEnabled && isOpeningParagraph && isAsciiLetter && text.length > 40
 
-    if (useDropCap && firstChar != null) {
+    if (useDropCap) {
         val annotated = buildAnnotatedString {
             withStyle(
                 SpanStyle(
@@ -660,6 +667,7 @@ fun IlluminatedParagraph(
                 fontSize = baseSize,
                 lineHeight = lineHeight,
                 textAlign = alignment,
+                textDirection = direction,
             ),
             color = p.textPrimary,
             modifier = Modifier.fillMaxWidth(),
@@ -672,6 +680,7 @@ fun IlluminatedParagraph(
                 fontSize = baseSize,
                 lineHeight = lineHeight,
                 textAlign = alignment,
+                textDirection = direction,
             ),
             color = p.textPrimary,
             modifier = Modifier.fillMaxWidth(),
@@ -720,6 +729,7 @@ fun ArcaneChoiceCard(
     fontScale: Float,
     choiceStyle: String,
     hapticsEnabled: Boolean,
+    isRtlText: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
@@ -845,6 +855,8 @@ fun ArcaneChoiceCard(
                             fontWeight = FontWeight.Medium,
                             fontSize = (15.5f * fontScale.coerceIn(0.85f, 1.3f)).sp,
                             lineHeight = (23f * fontScale.coerceIn(0.85f, 1.3f)).sp,
+                            textAlign = if (isRtlText) TextAlign.Right else TextAlign.Start,
+                            textDirection = if (isRtlText) TextDirection.Rtl else TextDirection.Ltr,
                         ),
                         color = p.textPrimary,
                     )

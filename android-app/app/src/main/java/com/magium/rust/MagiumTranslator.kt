@@ -94,12 +94,41 @@ class MagiumTranslator(private val filesDir: File) {
         Regex("\\b${Regex.escape(tok.original)}\\b") to tok.standIn
     }
 
-    private val restoreRegexes: List<Pair<Regex, String>> = protectedNames
+    // Stand-in codes whose Arabic transliteration naturally starts with one of the Arabic
+    // clitic letters (و/ل/ب/ف/ك), so we don't mistakenly treat their first letter as a preposition.
+    private val arabicStandInOwnStarts: Map<String, Set<Char>> = mapOf(
+        "901" to setOf('ف'), // فيكتور (Victor)
+        "911" to setOf('ك'), // كلارا (Clara)
+        "917" to setOf('ل'), // لينا (Lina)
+        "933" to setOf('ل'), // لوكاس (Lucas)
+        "940" to setOf('ك'), // كيفن (Kevin)
+        "941" to setOf('ب'), // بول (Paul)
+        "942" to setOf('ك'), // كارل (Carl)
+        "946" to setOf('ل'), // لوك (Luke)
+        "948" to setOf('ب'), // بيتر (Peter)
+    )
+
+    private data class RestoreRule(
+        val regex: Regex,
+        val original: String,
+        val code: String,
+    )
+
+    private val restoreRules: List<RestoreRule> = protectedNames
         .distinctBy { it.code }
         .map { tok ->
-            // Matches translated stand-in word (any script) + optional space/hyphen + unique 3-digit code
-            Regex("[^\\s\"'.,!?:;()\\[\\]،؛。、「」『』]*?[\\s\\-_]?${tok.code}") to "\"${tok.original}\""
+            // Captures any optional attached prefix + stand-in word before the unique 3-digit code
+            RestoreRule(
+                regex = Regex("([^\\s\"'.,!?:;()\\[\\]،؛。、「」『』]*?)[\\s\\-_]?${tok.code}"),
+                original = tok.original,
+                code = tok.code,
+            )
         }
+
+    // Catches any remaining quoted English/Latin proper nouns in Arabic/Urdu not yet BiDi-isolated
+    private val unisolatedQuotedLatinRegex = Regex("(?<!\\u2066)\"([A-Za-z][A-Za-z0-9'\\- ]{1,32})\"(?!\\u2069)")
+
+    private fun isRtlLang(lang: String): Boolean = lang == "ar" || lang == "ur"
 
     fun needsTranslation(locale: String): Boolean = locale != "en" && locale != "fr"
 
@@ -118,11 +147,61 @@ class MagiumTranslator(private val filesDir: File) {
         return s
     }
 
-    private fun restoreNames(translated: String): String {
+    /**
+     * Restores protected character/lore names surrounded in "".
+     *
+     * For RTL languages (Arabic, Urdu):
+     * 1. Preserves attached Arabic clitic prepositions (و، ل، ب، ف، ك) before the restored name
+     *    (e.g. "لدافيد 930" -> "لـ ⁦\"Barry\"⁩", "وSara910" -> "و⁦\"Rose\"⁩").
+     * 2. Wraps every English name in Unicode Left-to-Right Isolate (\u2066...\u2069) so quotes
+     *    stay glued to the name and the name NEVER jumps to the beginning or end of an Arabic line.
+     * 3. Prepends a Right-to-Left Mark (\u200F) so sentences starting with an English name still
+     *    maintain strict RTL paragraph flow everywhere in the UI.
+     */
+    private fun restoreNames(translated: String, lang: String): String {
+        val rtl = isRtlLang(lang)
         var s = translated
-        for ((regex, quotedOriginal) in restoreRegexes) {
-            if (s.contains(quotedOriginal.trim('"')) || regex.containsMatchIn(s)) {
-                s = regex.replace(s, quotedOriginal)
+        for (rule in restoreRules) {
+            if (rule.regex.containsMatchIn(s)) {
+                s = rule.regex.replace(s) { match ->
+                    val word = match.groupValues[1]
+                    var prefix = ""
+                    if (rtl && word.isNotEmpty()) {
+                        val first = word[0]
+                        val isClitic = first == 'و' || first == 'ل' || first == 'ب' || first == 'ف' || first == 'ك'
+                        if (isClitic && word.length >= 2) {
+                            val second = word[1]
+                            val attachedToLatin = second in 'A'..'Z' || second in 'a'..'z'
+                            val ownStarts = arabicStandInOwnStarts[rule.code].orEmpty()
+                            val attachedToArabicStandIn = word.length >= 4 && (
+                                first !in ownStarts ||
+                                    ((first == 'و' || first == 'ل' || first == 'ب') && second in ownStarts)
+                                )
+                            if (attachedToLatin || attachedToArabicStandIn) {
+                                prefix = if (first == 'ل' || first == 'ب' || first == 'ك') {
+                                    "${first}ـ "
+                                } else {
+                                    first.toString()
+                                }
+                            }
+                        }
+                    }
+                    if (rtl) {
+                        "$prefix\u2066\"${rule.original}\"\u2069"
+                    } else {
+                        "\"${rule.original}\""
+                    }
+                }
+            }
+        }
+
+        if (rtl) {
+            // Isolate any remaining quoted English names/words too
+            s = unisolatedQuotedLatinRegex.replace(s) { m ->
+                "\u2066\"${m.groupValues[1]}\"\u2069"
+            }
+            if (s.isNotBlank() && !s.startsWith('\u200F')) {
+                s = "\u200F$s"
             }
         }
         return s
@@ -131,8 +210,8 @@ class MagiumTranslator(private val filesDir: File) {
     private fun cacheFor(lang: String): ConcurrentHashMap<String, String> {
         return caches.getOrPut(lang) {
             val map = ConcurrentHashMap<String, String>()
-            // Bump cache version to v2 so old un-protected translations refresh cleanly
-            val file = File(filesDir, "translations_v2_$lang.json")
+            // Bump cache version to v3 so Arabic/Urdu strings refresh with BiDi isolation & preposition fix
+            val file = File(filesDir, "translations_v3_$lang.json")
             if (file.exists()) {
                 runCatching {
                     val decoded = json.decodeFromString<Map<String, String>>(file.readText())
@@ -145,8 +224,8 @@ class MagiumTranslator(private val filesDir: File) {
 
     private fun persistCache(lang: String, map: Map<String, String>) {
         runCatching {
-            val file = File(filesDir, "translations_v2_$lang.json")
-            val tmp = File(filesDir, "translations_v2_$lang.json.tmp")
+            val file = File(filesDir, "translations_v3_$lang.json")
+            val tmp = File(filesDir, "translations_v3_$lang.json.tmp")
             tmp.writeText(json.encodeToString(map))
             tmp.renameTo(file)
         }
@@ -245,7 +324,7 @@ class MagiumTranslator(private val filesDir: File) {
                         val pairs = ArrayList<Pair<String, String>>(chunk.size)
                         if (chunk.size == 1) {
                             val protected = protectNames(chunk[0])
-                            val single = fetchTranslation(protected, apiLang)?.let { restoreNames(it) }
+                            val single = fetchTranslation(protected, apiLang)?.let { restoreNames(it, lang) }
                             if (single != null) pairs.add(chunk[0] to single)
                         } else {
                             val protectedItems = chunk.map { protectNames(it) }
@@ -253,7 +332,7 @@ class MagiumTranslator(private val filesDir: File) {
                             val translatedJoined = fetchTranslation(joined, apiLang)
                             val splitParts = translatedJoined
                                 ?.split(Regex("\\s*§§§\\s*999\\s*§§§\\s*"))
-                                ?.map { restoreNames(it.trim()) }
+                                ?.map { restoreNames(it.trim(), lang) }
 
                             if (splitParts != null && splitParts.size == chunk.size) {
                                 for (i in chunk.indices) {
@@ -266,7 +345,7 @@ class MagiumTranslator(private val filesDir: File) {
                                 val itemPairs = chunk.mapIndexed { idx, orig ->
                                     async(Dispatchers.IO) {
                                         fetchTranslation(protectedItems[idx], apiLang)
-                                            ?.let { orig to restoreNames(it) }
+                                            ?.let { orig to restoreNames(it, lang) }
                                     }
                                 }.awaitAll().filterNotNull()
                                 pairs.addAll(itemPairs)

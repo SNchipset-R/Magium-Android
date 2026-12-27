@@ -4,6 +4,27 @@ All notable changes to **Magium (Android, Linux & Windows)** by **SNchipset** ar
 
 ---
 
+## [v2.1.0] — Magnifying Pill Rim Layer & Arabic BiDi Name-Ordering Fix
+
+### Magnifying Pill Upgrade
+- **Thin Outer Rim Layer**: Added a hardware-accelerated custom pill rim overlay (`Magnifier.Builder.setOverlay`) drawn directly around the magnifying pill contour with crisp outer contrast, subtle inner glass bevel, and light top-edge crystal sheen.
+- **New Pill Controls in Settings**:
+  - **Live Pill Preview** showing your selected rim style, border thickness, focus ticks, and zoom level.
+  - **Pill Border Layer** styles: *Gold Rim*, *Frost*, *Thin Ink*, and *Off*.
+  - **Border Layer Thickness** slider (`1.0 dp – 3.0 dp`).
+  - **Lens Height Above Finger** slider (`56 dp – 115 dp`) + smart screen-edge clipping so the lens never gets cut off.
+  - **Show Edge Focus Ticks** toggle (tiny top & bottom center edge markers that align your gaze without blocking text).
+- **Quick Lens Toggle**: Added a 1-tap `Lens ON/OFF` chip inside the `Aa` Quick Reader sheet right beside Eye Filter.
+
+### Arabic & Urdu BiDi Name-Ordering Fix
+- **Fixed English Names Jumping to Start/End of Arabic Lines**:
+  - Wrapped every protected English name (like `"Rose"`, `"Barry"`, `"Daren"`, `"Flower"`) in **Unicode Left-to-Right Isolates (`\u2066...\u2069`)** with a leading **Right-to-Left Mark (`\u200F`)** so quotation marks stay glued to the name and names sit in their exact grammatical position inside Arabic/Urdu sentences.
+  - Explicitly enforced `TextDirection.Rtl` on Arabic/Urdu story paragraphs, choices, and journey history while keeping the app UI strictly Left-to-Right (`LayoutDirection.Ltr`).
+  - Preserved attached Arabic clitic prepositions (`و`, `لـ`, `بـ`, `ف`, `كـ`) before restored character names (e.g., `لدافيد 930` → `لـ "Barry"`, `وSara910` → `و"Rose"`).
+  - Bumped translation cache to `v3` so existing cached Arabic scenes automatically upgrade cleanly after updating.
+
+---
+
 ## [v2.0.0] — Major Feature, Translation, UI & Cross-Platform Release
 
 ### Highlights & New Features

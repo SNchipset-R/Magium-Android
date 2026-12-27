@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +33,7 @@ import com.magium.rust.MagiumTab
 import com.magium.rust.R
 import com.magium.rust.UpdateInfo
 import com.magium.rust.UserSettingsDto
+import com.magium.rust.ui.components.MagiumPillPrefs
 import com.magium.rust.ui.theme.AllMagiumFonts
 import com.magium.rust.ui.theme.AllMagiumPalettes
 import com.magium.rust.ui.theme.LocalMagiumPalette
@@ -353,6 +355,9 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    val context = LocalContext.current
+    LaunchedEffect(context) { MagiumPillPrefs.ensureLoaded(context) }
+    val pillPrefs by MagiumPillPrefs.state.collectAsState()
     var showCheatConfirm by remember { mutableStateOf(false) }
     var langQuery by remember { mutableStateOf("") }
 
@@ -360,6 +365,8 @@ fun SettingsScreen(
     var eyeStrengthDraft by remember(settings.eyeFilterStrength) { mutableFloatStateOf(settings.eyeFilterStrength) }
     var magZoomDraft by remember(settings.magnifierZoom) { mutableFloatStateOf(settings.magnifierZoom) }
     var magDelayDraft by remember(settings.magnifierDelayMs) { mutableFloatStateOf(settings.magnifierDelayMs.toFloat()) }
+    var magRimThickDraft by remember(pillPrefs.rimThicknessDp) { mutableFloatStateOf(pillPrefs.rimThicknessDp) }
+    var magOffsetDraft by remember(pillPrefs.offsetAboveFingerDp) { mutableFloatStateOf(pillPrefs.offsetAboveFingerDp.toFloat()) }
     var fontScaleDraft by remember(settings.fontScale) { mutableFloatStateOf(settings.fontScale) }
     var lineHeightDraft by remember(settings.lineHeightScale) { mutableFloatStateOf(settings.lineHeightScale) }
     var paraSpaceDraft by remember(settings.paragraphSpacing) { mutableFloatStateOf(settings.paragraphSpacing) }
@@ -475,11 +482,125 @@ fun SettingsScreen(
                 SettingsSectionCard(title = "Magnifying Pill", icon = Icons.Rounded.ZoomIn) {
                     SettingsToggleRow(
                         title = "Enable press-and-hold magnifying pill",
-                        subtitle = "Press and hold on any story text to reveal a floating zoomed pill lens",
+                        subtitle = "Press and hold on any story text to reveal a floating zoomed pill lens with a crisp thin rim",
                         checked = settings.magnifierEnabled,
                         onCheckedChange = { onUpdateSettings(settings.copy(magnifierEnabled = it)) },
                     )
                     if (settings.magnifierEnabled) {
+                        // Live preview of the pill border layer
+                        val previewBorderColor = when (pillPrefs.rimStyle) {
+                            "frost" -> if (p.isDark) Color(0xDDF4F7FF) else Color(0xCCFFFFFF)
+                            "minimal" -> if (p.isDark) Color(0x88E0E4EC) else Color(0x882A2E38)
+                            "none" -> Color.Transparent
+                            else -> p.gold
+                        }
+                        val previewWidth = when (settings.magnifierSize) {
+                            "compact" -> 168.dp
+                            "large" -> 236.dp
+                            else -> 204.dp
+                        }
+                        val previewHeight = when (settings.magnifierSize) {
+                            "compact" -> 52.dp
+                            "large" -> 68.dp
+                            else -> 60.dp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(previewWidth)
+                                    .height(previewHeight)
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(p.background)
+                                    .then(
+                                        if (pillPrefs.rimStyle != "none") {
+                                            Modifier.border(
+                                                width = magRimThickDraft.dp,
+                                                color = previewBorderColor,
+                                                shape = RoundedCornerShape(percent = 50),
+                                            )
+                                        } else {
+                                            Modifier.border(1.dp, p.border.copy(alpha = 0.4f), RoundedCornerShape(percent = 50))
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (pillPrefs.showReticle) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = 4.dp)
+                                            .width(1.6.dp)
+                                            .height(5.dp)
+                                            .background(previewBorderColor.takeIf { it != Color.Transparent } ?: p.gold),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 4.dp)
+                                            .width(1.6.dp)
+                                            .height(5.dp)
+                                            .background(previewBorderColor.takeIf { it != Color.Transparent } ?: p.gold),
+                                    )
+                                }
+                                Text(
+                                    text = "Magium  ${String.format("%.1f", magZoomDraft)}×",
+                                    fontFamily = resolveFontFamily(settings.fontFamily),
+                                    fontSize = (13f * magZoomDraft.coerceIn(1.25f, 1.9f)).sp,
+                                    color = p.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Text("Pill Border Layer", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                "gold" to "Gold Rim",
+                                "frost" to "Frost",
+                                "minimal" to "Thin Ink",
+                                "none" to "Off",
+                            ).forEach { (id, label) ->
+                                val active = pillPrefs.rimStyle == id
+                                Surface(
+                                    onClick = { MagiumPillPrefs.update(context) { it.copy(rimStyle = id) } },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp), color = if (active) p.gold else p.textPrimary, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (pillPrefs.rimStyle != "none") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Border Layer Thickness", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                                Text("${String.format("%.1f", magRimThickDraft)} dp", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                            }
+                            Slider(
+                                value = magRimThickDraft,
+                                onValueChange = { magRimThickDraft = it },
+                                onValueChangeFinished = { MagiumPillPrefs.update(context) { it.copy(rimThicknessDp = magRimThickDraft) } },
+                                valueRange = 1.0f..3.0f,
+                                colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                            )
+                        }
+
+                        SettingsToggleRow(
+                            title = "Show edge focus ticks",
+                            subtitle = "Tiny top & bottom center ticks on the pill rim to align with your text",
+                            checked = pillPrefs.showReticle,
+                            onCheckedChange = { checked -> MagiumPillPrefs.update(context) { it.copy(showReticle = checked) } },
+                        )
+
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Zoom Magnification", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
                             Text("${String.format("%.2f", magZoomDraft)}×", style = MaterialTheme.typography.labelLarge, color = p.gold)
@@ -509,6 +630,18 @@ fun SettingsScreen(
                                 }
                             }
                         }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Lens Height Above Finger", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)
+                            Text("${magOffsetDraft.toInt()} dp", style = MaterialTheme.typography.labelLarge, color = p.gold)
+                        }
+                        Slider(
+                            value = magOffsetDraft,
+                            onValueChange = { magOffsetDraft = it },
+                            onValueChangeFinished = { MagiumPillPrefs.update(context) { it.copy(offsetAboveFingerDp = magOffsetDraft.toInt()) } },
+                            valueRange = 56f..115f,
+                            colors = SliderDefaults.colors(thumbColor = p.gold, activeTrackColor = p.gold),
+                        )
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Hold Duration", style = MaterialTheme.typography.bodyMedium, color = p.textPrimary)

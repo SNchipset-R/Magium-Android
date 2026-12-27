@@ -36,10 +36,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +54,9 @@ import com.magium.rust.ui.components.ArcaneChoiceCard
 import com.magium.rust.ui.components.ArcaneDivider
 import com.magium.rust.ui.components.CheckpointCallout
 import com.magium.rust.ui.components.IlluminatedParagraph
+import com.magium.rust.ui.components.MagiumPillPrefs
 import com.magium.rust.ui.components.StatCheckCallout
+import com.magium.rust.ui.components.createMagnifierPillOverlayDrawable
 import com.magium.rust.ui.theme.AllMagiumFonts
 import com.magium.rust.ui.theme.AllMagiumPalettes
 import com.magium.rust.ui.theme.LocalMagiumPalette
@@ -79,10 +84,15 @@ fun StoryScreen(
     onChoose: (Int) -> Unit,
 ) {
     val p = LocalMagiumPalette.current
+    val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(context) { MagiumPillPrefs.ensureLoaded(context) }
+    val pillPrefs by MagiumPillPrefs.state.collectAsState()
+    val isRtlText = settings.locale == "ar" || settings.locale == "ur"
 
     val maxWidthDp = when (settings.readingWidth) {
         "compact" -> 540.dp
@@ -90,29 +100,46 @@ fun StoryScreen(
         else -> 700.dp
     }
 
-    // Hardware-accelerated pill Magnifier (Android 9+ / API 28+)
+    // Hardware-accelerated pill Magnifier (Android 9+ / API 28+) with crisp thin rim overlay (API 29+)
     val magnifier = remember(
         view,
         settings.magnifierEnabled,
         settings.magnifierZoom,
         settings.magnifierSize,
+        pillPrefs,
+        p.gold,
+        p.isDark,
     ) {
         if (!settings.magnifierEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             null
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val (wDp, hDp) = when (settings.magnifierSize) {
-                "compact" -> 180.dp to 64.dp
-                "large" -> 280.dp to 96.dp
-                else -> 230.dp to 80.dp
+                "compact" -> 184.dp to 66.dp
+                "large" -> 284.dp to 98.dp
+                else -> 234.dp to 82.dp
             }
             val wPx = with(density) { wDp.roundToPx() }
             val hPx = with(density) { hDp.roundToPx() }
+            val rimPx = with(density) { pillPrefs.rimThicknessDp.dp.toPx() }
+            val overlayDrawable = createMagnifierPillOverlayDrawable(
+                rimStyle = pillPrefs.rimStyle,
+                rimThicknessPx = rimPx,
+                densityScale = density.density,
+                accentColor = p.gold,
+                isDarkTheme = p.isDark,
+                showReticle = pillPrefs.showReticle,
+            )
             Magnifier.Builder(view)
                 .setSize(wPx, hPx)
                 .setInitialZoom(settings.magnifierZoom.coerceIn(1.25f, 3.0f))
-                .setCornerRadius(hPx / 2f) // True pill shape!
-                .setElevation(with(density) { 12.dp.toPx() })
-                .setDefaultSourceToMagnifierOffset(0, with(density) { (-78).dp.roundToPx() })
+                .setCornerRadius(hPx / 2f) // True pill shape
+                .setElevation(with(density) { 14.dp.toPx() })
+                .setClippingEnabled(true)
+                .setOverlay(overlayDrawable)
+                .setDefaultSourceToMagnifierOffset(
+                    0,
+                    with(density) { (-pillPrefs.offsetAboveFingerDp).dp.roundToPx() },
+                )
                 .build()
         } else {
             @Suppress("DEPRECATION")
@@ -155,6 +182,7 @@ fun StoryScreen(
                 hasQuickSave = scene.hasQuickSave,
                 hasCheckpoint = scene.hasCheckpoint,
                 canUndo = scene.canUndo,
+                isRtlText = isRtlText,
                 onUndo = {
                     onDismissHistory()
                     onUndo()
@@ -318,6 +346,7 @@ fun StoryScreen(
                         fontFamilyId = settings.fontFamily,
                         justifyText = settings.justifyText,
                         dropCapEnabled = settings.dropCap,
+                        isRtlText = isRtlText,
                     )
                 }
 
@@ -335,6 +364,7 @@ fun StoryScreen(
                             fontScale = settings.fontScale,
                             choiceStyle = settings.choiceStyle,
                             hapticsEnabled = settings.hapticsEnabled,
+                            isRtlText = isRtlText,
                             onClick = { onChoose(choice.index) },
                         )
                     }
@@ -373,29 +403,56 @@ private fun QuickReaderSheetContent(
                 style = MaterialTheme.typography.titleLarge,
                 color = p.gold,
             )
-            // Quick Eye Protection Filter Chip
-            Surface(
-                onClick = { onUpdateSettings(settings.copy(eyeFilterEnabled = !settings.eyeFilterEnabled)) },
-                shape = RoundedCornerShape(18.dp),
-                color = if (settings.eyeFilterEnabled) p.goldSoft else p.surface,
-                border = BorderStroke(1.dp, if (settings.eyeFilterEnabled) p.gold else p.border),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Quick Magnifying Pill Toggle Chip
+                Surface(
+                    onClick = { onUpdateSettings(settings.copy(magnifierEnabled = !settings.magnifierEnabled)) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (settings.magnifierEnabled) p.goldSoft else p.surface,
+                    border = BorderStroke(1.dp, if (settings.magnifierEnabled) p.gold else p.border),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Visibility,
-                        contentDescription = "Eye filter",
-                        tint = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = if (settings.eyeFilterEnabled) "Eye Filter ON" else "Eye Filter",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp),
-                        color = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomIn,
+                            contentDescription = "Magnifying Pill",
+                            tint = if (settings.magnifierEnabled) p.gold else p.textSecondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (settings.magnifierEnabled) "Lens ON" else "Lens",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = if (settings.magnifierEnabled) p.gold else p.textSecondary,
+                        )
+                    }
+                }
+                // Quick Eye Protection Filter Chip
+                Surface(
+                    onClick = { onUpdateSettings(settings.copy(eyeFilterEnabled = !settings.eyeFilterEnabled)) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (settings.eyeFilterEnabled) p.goldSoft else p.surface,
+                    border = BorderStroke(1.dp, if (settings.eyeFilterEnabled) p.gold else p.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = "Eye filter",
+                            tint = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (settings.eyeFilterEnabled) "Eye ON" else "Eye Filter",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                            color = if (settings.eyeFilterEnabled) p.gold else p.textSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -536,6 +593,7 @@ private fun StoryHistorySheetContent(
     hasQuickSave: Boolean,
     hasCheckpoint: Boolean,
     canUndo: Boolean,
+    isRtlText: Boolean,
     onUndo: () -> Unit,
     onQuickLoad: () -> Unit,
     onLoadCheckpoint: () -> Unit,
@@ -624,10 +682,15 @@ private fun StoryHistorySheetContent(
                             if (entry.excerpt.isNotBlank()) {
                                 Text(
                                     text = entry.excerpt,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 12.5.sp,
+                                        textAlign = if (isRtlText) TextAlign.Right else TextAlign.Start,
+                                        textDirection = if (isRtlText) TextDirection.Rtl else TextDirection.Ltr,
+                                    ),
                                     color = p.textSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             Row(
@@ -645,10 +708,13 @@ private fun StoryHistorySheetContent(
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
+                                        textAlign = if (isRtlText) TextAlign.Right else TextAlign.Start,
+                                        textDirection = if (isRtlText) TextDirection.Rtl else TextDirection.Ltr,
                                     ),
                                     color = p.textPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
