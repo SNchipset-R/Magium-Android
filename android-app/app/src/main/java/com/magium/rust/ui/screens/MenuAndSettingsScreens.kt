@@ -360,6 +360,7 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit,
     onPreviewVoices: () -> Unit,
     onStopVoices: () -> Unit,
+    onVoicePrefsChanged: () -> Unit,
 ) {
     val p = LocalMagiumPalette.current
     val context = LocalContext.current
@@ -703,15 +704,17 @@ fun SettingsScreen(
                         }
                         if (voicePlayback.availableEnglishVoices > 0) {
                             Text(
-                                text = "${voicePlayback.availableEnglishVoices} voices detected",
+                                text = "${voicePlayback.narratorVoiceLabel} · ${voicePlayback.hdNeuralVoicesCount} HD",
                                 fontSize = 11.sp,
                                 color = p.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
                     Text(
-                        text = "Adds a floating voice bubble next to the navigation dock that reads English scenes aloud with distinct character voices (Barry, Daren, Kate, Rose, Hadrik, Eiden, Flower, Arraka & more) and situational tones (calm, shouting, whispering, combat, playful, somber, eerie).",
+                        text = "Adds a floating voice bubble next to the navigation dock that reads English scenes aloud with a Male Narrator, distinct HD neural character voices (Barry, Daren, Kate, Rose, Hadrik, Eiden, Flower, Arraka & more), and natural situational tones.",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = p.textSecondary,
                     )
@@ -728,8 +731,39 @@ fun SettingsScreen(
 
                     if (ttsPrefs.enabled) {
                         SettingsToggleRow(
+                            title = "Use best HD Neural voices (most human)",
+                            subtitle = "Prioritizes studio-grade Google Neural voice models when online, with automatic offline fallback",
+                            checked = ttsPrefs.preferNeuralOnline,
+                            onCheckedChange = { checked ->
+                                MagiumTtsPrefs.update(context) { it.copy(preferNeuralOnline = checked) }
+                                onVoicePrefsChanged()
+                            },
+                        )
+
+                        Text("Narrator Voice (Male)", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("US" to "US Male", "GB" to "UK Male", "AU" to "AU Male").forEach { (id, label) ->
+                                val active = ttsPrefs.narratorAccent == id
+                                Surface(
+                                    onClick = {
+                                        MagiumTtsPrefs.update(context) { it.copy(narratorAccent = id) }
+                                        onVoicePrefsChanged()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) p.goldSoft else p.surfaceElevated,
+                                    border = BorderStroke(1.dp, if (active) p.gold else p.border),
+                                ) {
+                                    Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) p.gold else p.textPrimary)
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
                             title = "Character voices & situational tones",
-                            subtitle = "Gives each character their own voice pitch/cadence and reacts to shouting, whispers, combat & mood",
+                            subtitle = "Gives each character their own distinct HD neural voice and natural emotional delivery",
                             checked = ttsPrefs.expressiveVoices,
                             onCheckedChange = { checked -> MagiumTtsPrefs.update(context) { it.copy(expressiveVoices = checked) } },
                         )

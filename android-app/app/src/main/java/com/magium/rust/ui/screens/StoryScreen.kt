@@ -165,7 +165,8 @@ fun StoryScreen(
 
     var containerRootOffset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var alwaysOnLensPos by remember { mutableStateOf<Offset?>(null) }
+    // focusPos = exact word/point being magnified (reaches ALL the way from left edge 0 to right edge!)
+    var alwaysOnFocusPos by remember { mutableStateOf<Offset?>(null) }
 
     val alwaysOnActive = settings.magnifierEnabled &&
         pillPrefs.alwaysOn &&
@@ -174,8 +175,30 @@ fun StoryScreen(
         !showQuickReaderSheet &&
         !showHistorySheet
 
-    // Initialize & maintain Always-On Draggable Magnifier position & visibility
-    LaunchedEffect(alwaysOnActive, containerSize, containerRootOffset, alwaysOnLensPos, magnifier) {
+    // Helper: compute displayed pill window center (clamped safely on-screen) from unconstrained focusPos
+    fun computeLensDisplayCenter(focus: Offset, size: IntSize): Offset {
+        val wPx = with(density) { magWidthDp.toPx() }
+        val hPx = with(density) { magHeightDp.toPx() }
+        val gapPx = with(density) { 26.dp.toPx() }
+        val minMagX = (wPx / 2f + 6f).coerceAtMost(size.width / 2f)
+        val maxMagX = (size.width - wPx / 2f - 6f).coerceAtLeast(minMagX)
+        val magX = focus.x.coerceIn(minMagX, maxMagX)
+
+        // Float pill cleanly ABOVE the focus point so you can see the text & edges unobstructed;
+        // automatically flip BELOW only when reading lines right at the very top of the screen!
+        val aboveY = focus.y - hPx / 2f - gapPx
+        val minMagY = hPx / 2f + 6f
+        val maxMagY = (size.height - hPx / 2f - 76f).coerceAtLeast(minMagY)
+        val magY = if (aboveY >= minMagY) {
+            aboveY.coerceIn(minMagY, maxMagY)
+        } else {
+            (focus.y + hPx / 2f + gapPx).coerceIn(minMagY, maxMagY)
+        }
+        return Offset(magX, magY)
+    }
+
+    // Initialize & maintain Always-On Draggable Magnifier (decoupled sourceX vs displayX -> 100% edge reach!)
+    LaunchedEffect(alwaysOnActive, containerSize, containerRootOffset, alwaysOnFocusPos, magnifier) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || magnifier == null) return@LaunchedEffect
         if (!alwaysOnActive) {
             if (pillPrefs.alwaysOn) {
@@ -184,15 +207,24 @@ fun StoryScreen(
             return@LaunchedEffect
         }
         if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
-        val wPx = with(density) { magWidthDp.toPx() }
-        val hPx = with(density) { magHeightDp.toPx() }
-        val pos = alwaysOnLensPos ?: Offset(
+        val focus = alwaysOnFocusPos ?: Offset(
             x = containerSize.width / 2f,
-            y = (containerSize.height * 0.34f).coerceIn(hPx / 2f + 12f, containerSize.height - hPx / 2f - 90f),
-        ).also { alwaysOnLensPos = it }
-        val cx = (containerRootOffset.x + pos.x).coerceIn(wPx / 2f, containerRootOffset.x + containerSize.width - wPx / 2f)
-        val cy = (containerRootOffset.y + pos.y).coerceIn(containerRootOffset.y + hPx / 2f, containerRootOffset.y + containerSize.height - hPx / 2f)
-        runCatching { magnifier.show(cx, cy, cx, cy) }
+            y = (containerSize.height * 0.42f).coerceIn(80f, (containerSize.height - 120f).coerceAtLeast(80f)),
+        ).also { alwaysOnFocusPos = it }
+        val displayCenter = computeLensDisplayCenter(focus, containerSize)
+
+        // Source center reaches ALL the way to the very left (0) and very right (width) edges!
+        val srcX = (containerRootOffset.x + focus.x).coerceIn(
+            containerRootOffset.x + 2f,
+            containerRootOffset.x + containerSize.width - 2f,
+        )
+        val srcY = (containerRootOffset.y + focus.y).coerceIn(
+            containerRootOffset.y + 4f,
+            containerRootOffset.y + containerSize.height - 4f,
+        )
+        val dstX = containerRootOffset.x + displayCenter.x
+        val dstY = containerRootOffset.y + displayCenter.y
+        runCatching { magnifier.show(srcX, srcY, dstX, dstY) }
     }
 
     if (showQuickReaderSheet) {
@@ -457,87 +489,104 @@ fun StoryScreen(
                 }
             }
 
-            // Always-On Draggable Magnifier touch target + sleek bottom drag tab
-            // The lens zone itself is 100% transparent so the hardware Magnifier captures clean text
-            // directly underneath it, while the slim handle tab sits just below the lens so your
-            // thumb can drag freely without ever covering the magnified words!
-            val currentPos = alwaysOnLensPos
-            if (alwaysOnActive && currentPos != null && containerSize.width > 0 && containerSize.height > 0) {
+            // Always-On Draggable Magnifier with FULL left-to-right edge reach!
+            // - The floating pill window stays comfortably inside the screen above the reading point.
+            // - The aim pointer & compact drag puck travel all the way from the very left edge (x = 4dp)
+            //   to the very right edge (width - 4dp) so you can inspect EVERY word on every line!
+            // - You can drag EITHER the pill itself OR the ergonomic puck below the reading point.
+            val currentFocus = alwaysOnFocusPos
+            if (alwaysOnActive && currentFocus != null && containerSize.width > 0 && containerSize.height > 0) {
                 val wPx = with(density) { magWidthDp.toPx() }
                 val hPx = with(density) { magHeightDp.toPx() }
-                val handleWidthDp = 76.dp
-                val handleHeightDp = 24.dp
+                val displayCenter = computeLensDisplayCenter(currentFocus, containerSize)
+                val puckWidthDp = 78.dp
+                val puckHeightDp = 26.dp
 
-                // 1) Transparent drag hit-area over the pill lens itself
+                fun applyDrag(dragAmount: Offset) {
+                    val prev = alwaysOnFocusPos ?: currentFocus
+                    val edgePad = with(density) { 4.dp.toPx() }
+                    val minX = edgePad
+                    val maxX = (containerSize.width - edgePad).coerceAtLeast(minX)
+                    val minY = with(density) { 18.dp.toPx() }
+                    val maxY = (containerSize.height - with(density) { 96.dp.toPx() }).coerceAtLeast(minY)
+                    alwaysOnFocusPos = Offset(
+                        x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
+                        y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
+                    )
+                }
+
+                // 1) Transparent drag zone directly over the floating pill window
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
                             IntOffset(
-                                x = (currentPos.x - wPx / 2f).roundToInt(),
-                                y = (currentPos.y - hPx / 2f).roundToInt(),
+                                x = (displayCenter.x - wPx / 2f).roundToInt(),
+                                y = (displayCenter.y - hPx / 2f).roundToInt(),
                             )
                         }
                         .size(magWidthDp, magHeightDp)
                         .pointerInput(containerSize, magWidthDp, magHeightDp) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
-                                val prev = alwaysOnLensPos ?: currentPos
-                                val minX = wPx / 2f + 6f
-                                val maxX = (containerSize.width - wPx / 2f - 6f).coerceAtLeast(minX)
-                                val minY = hPx / 2f + 6f
-                                val maxY = (containerSize.height - hPx / 2f - 76f).coerceAtLeast(minY)
-                                alwaysOnLensPos = Offset(
-                                    x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
-                                    y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
-                                )
+                                applyDrag(dragAmount)
                             }
                         },
                 )
 
-                // 2) Sleek Arcane Drag Handle + Quick Hide Tab tucked just below the pill lens
+                // 2) Tiny unobtrusive golden focus tick right below the exact word being magnified
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset {
+                            IntOffset(
+                                x = (currentFocus.x - with(density) { 5.dp.toPx() }).roundToInt(),
+                                y = (currentFocus.y + with(density) { 10.dp.toPx() }).roundToInt(),
+                            )
+                        }
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(p.gold.copy(alpha = 0.22f))
+                        .border(1.4.dp, p.gold.copy(alpha = 0.9f), CircleShape),
+                )
+
+                // 3) Slim Arcane Drag Puck tucked beneath the aim point (clamped inside screen edges)
                 Surface(
-                    shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp, topStart = 6.dp, topEnd = 6.dp),
-                    color = p.surfaceElevated.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, p.gold.copy(alpha = 0.8f)),
+                    shape = RoundedCornerShape(14.dp),
+                    color = p.surfaceElevated.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, p.gold.copy(alpha = 0.85f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset {
-                            val handleWPx = with(density) { handleWidthDp.toPx() }
-                            IntOffset(
-                                x = (currentPos.x - handleWPx / 2f).roundToInt(),
-                                y = (currentPos.y + hPx / 2f + with(density) { 4.dp.toPx() }).roundToInt(),
-                            )
+                            val puckWPx = with(density) { puckWidthDp.toPx() }
+                            val puckHPx = with(density) { puckHeightDp.toPx() }
+                            val px = (currentFocus.x - puckWPx / 2f)
+                                .coerceIn(6f, (containerSize.width - puckWPx - 6f).coerceAtLeast(6f))
+                            val py = (currentFocus.y + with(density) { 24.dp.toPx() })
+                                .coerceIn(6f, (containerSize.height - puckHPx - 76f).coerceAtLeast(6f))
+                            IntOffset(px.roundToInt(), py.roundToInt())
                         }
-                        .size(handleWidthDp, handleHeightDp)
+                        .size(puckWidthDp, puckHeightDp)
                         .pointerInput(containerSize, magWidthDp, magHeightDp) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
-                                val prev = alwaysOnLensPos ?: currentPos
-                                val minX = wPx / 2f + 6f
-                                val maxX = (containerSize.width - wPx / 2f - 6f).coerceAtLeast(minX)
-                                val minY = hPx / 2f + 6f
-                                val maxY = (containerSize.height - hPx / 2f - 76f).coerceAtLeast(minY)
-                                alwaysOnLensPos = Offset(
-                                    x = (prev.x + dragAmount.x).coerceIn(minX, maxX),
-                                    y = (prev.y + dragAmount.y).coerceIn(minY, maxY),
-                                )
+                                applyDrag(dragAmount)
                             }
                         },
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DragIndicator,
+                            imageVector = Icons.Rounded.OpenWith,
                             contentDescription = "Drag magnifier",
                             tint = p.gold,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                         IconButton(
                             onClick = {

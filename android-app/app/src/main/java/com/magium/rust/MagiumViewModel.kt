@@ -411,6 +411,7 @@ class MagiumViewModel(application: Application) : AndroidViewModel(application) 
     fun voiceNextParagraph() = voiceEngine.skipNextParagraph()
     fun voiceStop() = voiceEngine.stop()
     fun previewCharacterVoices() = voiceEngine.previewCharacterSample()
+    fun refreshNarratorVoice() = voiceEngine.refreshNarratorLabel()
 
     fun clearStatus() {
         _state.value = _state.value.copy(statusMessage = null, errorMessage = null)

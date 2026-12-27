@@ -4,6 +4,15 @@ All notable changes to **Magium (Android, Linux & Windows)** by **SNchipset** ar
 
 ---
 
+## [v2.2.1] — Full-Edge Draggable Magnifier & HD Neural Male Narrator Upgrade
+- **Full Left-to-Right Edge Reach for Always-On Magnifier**: Decoupled the magnifying capture point (`sourceCenterX`) from the floating glass pill's display bounds (`magnifierCenterX`), letting you drag the aim pointer all the way to the very first word on the far left and very last word on the far right while the pill stays cleanly on-screen above your reading spot (flipping below automatically at the very top line).
+- **Male Narrator & Best HD Neural Voice Models (Most Human-Like)**:
+  - Switched the **Narrator** strictly to a warm, natural **Male** voice (with **US Male / UK Male / AU Male** accent selector in Settings).
+  - Ranked Google's highest-quality **HD Neural / WaveNet** voice models (`QUALITY_VERY_HIGH` / `-network` & local neural) first while filtering out `notInstalled` stubs and demoting robotic legacy voices, with automatic seamless offline fallback.
+  - Refined character pitch ranges (`0.82–1.18`) and subtle emotional modulation so every character sounds natural and lifelike without robotic pitch distortion.
+
+---
+
 ## [v2.2.0] — Always-On Draggable Magnifier & Experimental Character-Voice TTS (English)
 
 ### Always-On Draggable Magnifier

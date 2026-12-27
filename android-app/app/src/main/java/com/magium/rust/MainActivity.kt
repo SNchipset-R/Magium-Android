@@ -395,6 +395,7 @@ private fun MagiumAppRoot(
                             onDownloadUpdate = { viewModel.downloadAndInstallUpdate(context) },
                             onPreviewVoices = { viewModel.previewCharacterVoices() },
                             onStopVoices = { viewModel.voiceStop() },
+                            onVoicePrefsChanged = { viewModel.refreshNarratorVoice() },
                         )
                         MagiumTab.ABOUT -> AboutScreen(
                             ui = snap.ui,
