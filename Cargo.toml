@@ -2,6 +2,7 @@
 members = [
     "magium-core",
     "magium-android",
+    "magium-ios",
 ]
 resolver = "2"
 

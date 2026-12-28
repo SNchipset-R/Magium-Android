@@ -19,6 +19,11 @@
 # Upstream clone (cloned separately via README or kept cleanly outside VCS)
 /upstream-magium-dev/
 
+# iOS / Xcode build outputs
+/ios-app/build/
+/ios-app/*.xcodeproj/
+*.ipa
+
 # IDE & OS
 .idea/
 *.iml

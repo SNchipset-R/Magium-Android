@@ -1,0 +1,96 @@
+name: Build iPad & iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update with the iPad/iOS IPA (e.g. v2.4.0)'
+        required: true
+        default: 'v2.4.0'
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone upstream Magium story data
+        run: git clone --depth 1 https://github.com/thuiop/magium-dev.git upstream-magium-dev
+
+      - name: Install Rust & aarch64-apple-ios target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Run magium-core unit tests
+        run: cargo test -p magium-core
+
+      - name: Build magium-ios static library (aarch64-apple-ios)
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        run: cargo build -p magium-ios --release --target aarch64-apple-ios
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Magium.xcodeproj
+        working-directory: ios-app
+        run: xcodegen generate
+
+      - name: Build unsigned iPad & iOS app bundle
+        working-directory: ios-app
+        run: |
+          xcodebuild \
+            -project Magium.xcodeproj \
+            -scheme Magium \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package unsigned .ipa (AltStore / SideStore / Sideloadly / TrollStore)
+        shell: bash
+        run: |
+          TAG="${{ github.event.release.tag_name || github.event.inputs.tag || 'v2.4.0' }}"
+          APP_PATH="ios-app/build/Build/Products/Release-iphoneos/Magium.app"
+          test -d "$APP_PATH"
+          rm -rf ipa_stage
+          mkdir -p ipa_stage/Payload
+          cp -R "$APP_PATH" ipa_stage/Payload/Magium.app
+          IPA_NAME="Magium-${TAG}-ipad-ios-unsigned.ipa"
+          (cd ipa_stage && zip -r -q "../${IPA_NAME}" Payload)
+          ls -lh "${IPA_NAME}"
+          echo "IPA_NAME=${IPA_NAME}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Magium-iPad-iOS-IPA
+          path: "${{ env.IPA_NAME }}"
+
+      - name: Attach IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --title "Magium ${RELEASE_TAG} — iPad & iOS Edition + Cross-Save" \
+              --notes "Native SwiftUI iPadOS & iOS build powered by \`magium-core\` (Rust) with Local Wi-Fi Cross-Save (built-in QR + browser sync UI) and full Save Code / \`.magium\` file compatibility with Android & Desktop.
+
+### Installing on iPad / iPhone
+Install \`${IPA_NAME}\` via **SideStore**, **AltStore**, **Sideloadly**, **TrollStore**, or **ESign**."
+          fi
+          gh release upload "$RELEASE_TAG" "$IPA_NAME" --clobber

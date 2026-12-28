@@ -1,0 +1,13 @@
+[package]
+name = "magium-ios"
+version = "2.4.0"
+edition = "2021"
+
+[lib]
+name = "magium_ios"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+magium-core = { path = "../magium-core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

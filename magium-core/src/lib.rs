@@ -1,9 +1,11 @@
 pub mod engine;
+pub mod lan_sync;
 pub mod lzstring;
 pub mod model;
 pub mod parser;
 
 pub use engine::MagiumEngine;
+pub use lan_sync::{DiscoveredPeer, LanSyncHandle, LanSyncStatus};
 pub use model::*;
 
 #[cfg(test)]
