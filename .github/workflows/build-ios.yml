@@ -88,9 +88,6 @@ jobs:
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" \
               --title "Magium ${RELEASE_TAG} — iPad & iOS Edition + Cross-Save" \
-              --notes "Native SwiftUI iPadOS & iOS build powered by \`magium-core\` (Rust) with Local Wi-Fi Cross-Save (built-in QR + browser sync UI) and full Save Code / \`.magium\` file compatibility with Android & Desktop.
-
-### Installing on iPad / iPhone
-Install \`${IPA_NAME}\` via **SideStore**, **AltStore**, **Sideloadly**, **TrollStore**, or **ESign**."
+              --notes "Native SwiftUI iPadOS & iOS build powered by magium-core (Rust) with Local Wi-Fi Cross-Save (built-in QR + browser sync UI) and full Save Code / .magium file compatibility with Android & Desktop. Install ${IPA_NAME} via SideStore, AltStore, Sideloadly, TrollStore, or ESign."
           fi
           gh release upload "$RELEASE_TAG" "$IPA_NAME" --clobber
